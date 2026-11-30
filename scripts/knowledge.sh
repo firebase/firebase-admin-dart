@@ -7,6 +7,10 @@
 # Usage (from anywhere):
 #   ./scripts/knowledge.sh for <path>...   # the concepts to read before editing these paths
 #   ./scripts/knowledge.sh for --sources <path>...   # also where each one lives in the code
+#                                          # A relative <path> is read from the current
+#                                          # directory, unless its first segment exists
+#                                          # only at the repo root: from packages/,
+#                                          # `for scripts/coverage.sh` means the root script.
 #   ./scripts/knowledge.sh index           # rewrite index.md from the concepts' frontmatter
 #   ./scripts/knowledge.sh check           # what CI runs: fails when the bundle no longer
 #                                          # matches the repository
@@ -16,9 +20,9 @@
 #   - names a source file or symbol that no longer exists, or a `governs` glob
 #     that matches no file;
 #   - links to a concept that doesn't exist;
+#   - cites a pull request or issue number (concepts state the decision, not its history).
 # It also fails when AGENTS.md or a skill in .agents/skills links to a file that
 # doesn't exist.
-#   - cites a pull request or issue number (concepts state the decision, not its history).
 
 set -uo pipefail
 

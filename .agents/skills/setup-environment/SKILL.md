@@ -6,7 +6,7 @@ description: Checks or installs the tools this repo needs and smoke-tests them. 
 # Set up the environment
 
 1. Run `./scripts/doctor.sh` from the repo root. It prints, for each missing tool, a command that installs it on this machine. If the user only asked to check, or you came here because a tool was missing mid-task, report its output and stop.
-2. A request to set up or fix the machine is the go-ahead: say what you will install, then install it. One attempt per tool, prerequisites first (`unzip` before Dart, Node.js before the Firebase CLI). If an attempt fails, report it, skip what depends on it, and move on.
+2. A request to set up or fix the machine is the go-ahead: say what you will install and which shell startup file you will edit (step 3), then install it. One attempt per tool, prerequisites first (`unzip` before Dart, Node.js before the Firebase CLI). If an attempt fails, report it, skip what depends on it, and move on.
 3. Put new tool directories on PATH: export them in your current shell, and append the same line once to the shell's startup file (`~/.zshrc`; for bash, `~/.bashrc` on Linux and `~/.bash_profile` on macOS). A tool that works only in your current session isn't set up.
 4. Run `dart pub get` from the repo root, rerun the doctor, and run the [smoke test](#smoke-test).
 5. Report what you installed, with versions, the startup file you changed, what you skipped, and what the user still has to run.

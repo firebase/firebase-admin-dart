@@ -8,7 +8,7 @@
 
 set -uo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
 
 case "$(uname -s)" in
@@ -105,6 +105,9 @@ elif ! command -v dart >/dev/null; then
   note "Workspace: can't check the dependencies without Dart"
 else
   # A dry run writes nothing; --offline keeps it to the local cache.
+  # The match below depends on pub's exact "No dependencies would change"
+  # wording. If a Dart release rewords it, every run fails here with a
+  # `dart pub get` hint that doesn't help: update the pattern.
   resolution=$(cd "$PROJECT_ROOT" && dart pub get --dry-run --offline 2>&1)
   case $resolution in
     *'No dependencies would change'*) ok "Workspace dependencies" ;;
