@@ -121,7 +121,7 @@ jobs:
         with:
           fetch-depth: 2
 
-      - uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6
+      - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78
         with:
           java-version: '21'
           distribution: 'temurin'
@@ -305,6 +305,12 @@ jobs:
 
       - name: Run WIF auth test
         run: dart test test/integration/app/firebase_app_prod_test.dart --concurrency=1 -P wif
+
+      # One matrix entry only: the tests publish and roll back the live
+      # project's template, so parallel jobs would race on its ETag.
+      - name: Run Remote Config integration tests
+        if: matrix.dart-version == 'stable'
+        run: dart test test/integration/remote_config -P prod --concurrency=1
 
   publish:
     name: Publish verification

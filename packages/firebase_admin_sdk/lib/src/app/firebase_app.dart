@@ -111,8 +111,8 @@ class FirebaseApp {
 
   Future<googleapis_auth.AuthClient> _createDefaultClient() async {
     final scopes = [
-      auth3.IdentityToolkitApi.cloudPlatformScope,
-      auth3.IdentityToolkitApi.firebaseScope,
+      auth1.IdentityToolkitApi.cloudPlatformScope,
+      auth1.IdentityToolkitApi.firebaseScope,
       ...options.additionalScopes,
     ];
     final credential =
@@ -290,6 +290,11 @@ class FirebaseApp {
   ///
   /// Returns a cached instance if one exists, otherwise creates a new one.
   Messaging messaging() => Messaging.internal(this);
+
+  /// Gets the Remote Config service instance for this app.
+  ///
+  /// Returns a cached instance if one exists, otherwise creates a new one.
+  RemoteConfig remoteConfig() => RemoteConfig.internal(this);
 
   /// Gets the Security Rules service instance for this app.
   ///
