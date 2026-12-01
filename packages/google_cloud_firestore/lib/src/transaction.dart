@@ -484,6 +484,14 @@ class Transaction {
           }
         });
 
+        // The caller sees this read's error through the future returned below.
+        // Queued reads, _commit and _rollback await _transactionIdFuture only
+        // later, and a read-only transaction may never await it, so without a
+        // listener its error would also be reported to the zone as uncaught,
+        // once per attempt. This no-op handler marks it as handled; every later
+        // await still receives the error. Node has the same unhandled rejection.
+        unawaited(_transactionIdFuture!.then<void>((_) {}, onError: (_) {}));
+
         return resultFuture.then((r) {
           return r.result;
         });

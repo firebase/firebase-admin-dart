@@ -12,16 +12,60 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import 'dart:async';
 import 'dart:core';
+import 'dart:io';
 import 'dart:math';
 
 import 'package:google_cloud_firestore/google_cloud_firestore.dart';
+import 'package:google_cloud_firestore/src/firestore_http_client.dart';
+import 'package:google_cloud_firestore_v1/firestore.dart' as firestore_v1;
 import 'package:test/test.dart';
 
 import 'fixtures/helpers.dart' as helpers;
 
 Firestore _makeFirestore() =>
     Firestore(settings: const Settings(projectId: 'unit-test-project'));
+
+/// Fails every request with [error] and counts the attempts.
+class _FailingHttpClient extends FirestoreHttpClient {
+  _FailingHttpClient(this.error)
+    : super(
+        credential: Credential.fromApplicationDefaultCredentials(),
+        settings: const Settings(projectId: 'unit-test-project'),
+      );
+
+  final Exception error;
+  int calls = 0;
+
+  @override
+  Future<R> v1<R>(
+    Future<R> Function(firestore_v1.Firestore api, String projectId) fn,
+  ) async {
+    calls++;
+    throw error;
+  }
+}
+
+/// Runs [body] in a guarded zone and returns the error it threw and the
+/// errors reported to the zone as uncaught.
+Future<({Object? thrown, List<Object> uncaught})> _runGuarded(
+  Future<void> Function() body,
+) {
+  final result = Completer<({Object? thrown, List<Object> uncaught})>();
+  final uncaught = <Object>[];
+  runZonedGuarded(() async {
+    Object? thrown;
+    try {
+      await body();
+    } catch (e) {
+      thrown = e;
+    }
+    await pumpEventQueue();
+    result.complete((thrown: thrown, uncaught: uncaught));
+  }, (e, _) => uncaught.add(e));
+  return result.future;
+}
 
 void main() {
   group('Transaction (unit)', () {
@@ -292,6 +336,110 @@ void main() {
           throwsA(isA<StateError>()),
         );
         expect(callCount, 1);
+      });
+    });
+
+    group('failed first read', () {
+      late _FailingHttpClient client;
+      late Firestore failing;
+
+      void useError(Exception error) {
+        client = _FailingHttpClient(error);
+        failing = Firestore.internal(
+          settings: const Settings(projectId: 'unit-test-project'),
+          client: client,
+        );
+      }
+
+      test('read-write: error reaches the caller only', () async {
+        const error = SocketException('read failed');
+        useError(error);
+
+        final r = await _runGuarded(
+          () => failing.runTransaction((tx) => tx.get(failing.doc('c/d'))),
+        );
+
+        expect(r.thrown, same(error));
+        expect(r.uncaught, isEmpty);
+        // No transaction ID, so no rollback request is sent.
+        expect(client.calls, 1);
+      });
+
+      test('read-only: error reaches the caller only', () async {
+        const error = SocketException('read failed');
+        useError(error);
+
+        final r = await _runGuarded(
+          () => failing.runTransaction(
+            (tx) => tx.get(failing.doc('c/d')),
+            transactionOptions: ReadOnlyTransactionOptions(),
+          ),
+        );
+
+        expect(r.thrown, same(error));
+        expect(r.uncaught, isEmpty);
+      });
+
+      test('getAll: error reaches the caller only', () async {
+        const error = SocketException('read failed');
+        useError(error);
+
+        final r = await _runGuarded(
+          () => failing.runTransaction(
+            (tx) => tx.getAll([failing.doc('c/a'), failing.doc('c/b')]),
+          ),
+        );
+
+        expect(r.thrown, same(error));
+        expect(r.uncaught, isEmpty);
+      });
+
+      test('retried attempts report nothing as uncaught', () async {
+        useError(
+          FirestoreException(FirestoreClientErrorCode.unavailable, 'down'),
+        );
+
+        final r = await _runGuarded(
+          () => failing.runTransaction(
+            (tx) => tx.get(failing.doc('c/d')),
+            transactionOptions: ReadWriteTransactionOptions(maxAttempts: 2),
+          ),
+        );
+
+        expect(
+          r.thrown,
+          isA<FirestoreException>().having(
+            (e) => e.message,
+            'message',
+            contains('max attempts exceeded'),
+          ),
+        );
+        expect(r.uncaught, isEmpty);
+        expect(client.calls, 2);
+      }, timeout: const Timeout(Duration(seconds: 10)));
+
+      test('queued reads still fail with the first read error', () async {
+        const error = SocketException('read failed');
+        useError(error);
+        late List<Object?> errors;
+
+        final r = await _runGuarded(
+          () => failing.runTransaction((tx) async {
+            errors = await Future.wait([
+              for (final path in ['c/a', 'c/b'])
+                tx
+                    .get(failing.doc(path))
+                    .then<Object?>((_) => null, onError: (Object e) => e),
+            ]);
+          }),
+        );
+
+        expect(errors, [same(error), same(error)]);
+        expect(r.uncaught, isEmpty);
+        // The queued read waits on the first one instead of starting its own
+        // transaction, and the commit awaits the same failed transaction ID.
+        expect(client.calls, 1);
+        expect(r.thrown, same(error));
       });
     });
   });
