@@ -300,6 +300,32 @@ void main() {
       );
       verifyNever(() => client.v1<Object?>(any()));
     });
+
+    test('a reset() during discovery does not change the commit', () async {
+      final discovery = Completer<String>();
+      when(
+        () => client.resolveProjectId(),
+      ).thenAnswer((_) => discovery.future.then((id) => resolved = id));
+      firestore_v1.CommitRequest? sent;
+      stubApi<firestore_v1.CommitResponse>(
+        FakeFirestore(
+          commit: (request) async {
+            sent = request;
+            return _commitResponse();
+          },
+        ),
+      );
+
+      final batch = firestore.batch()..delete(firestore.doc('col/doc'));
+      final commit = batch.commit();
+      batch
+        ..reset()
+        ..delete(firestore.doc('col/other'));
+      discovery.complete(_projectId);
+      await commit;
+
+      expect(sent!.writes.single.delete, '$_documents/col/doc');
+    });
   });
 
   group('project ID already known', () {
@@ -465,6 +491,19 @@ void main() {
       expect(client.cachedProjectId, isNull);
       expect(await client.resolveProjectId(), _projectId);
       expect(calls, 2);
+    });
+
+    test('throws without discovering once the client is closed', () async {
+      var calls = 0;
+      final client = createClient(() async {
+        calls++;
+        return _projectId;
+      });
+
+      await client.close();
+
+      await expectLater(client.resolveProjectId(), throwsStateError);
+      expect(calls, 0);
     });
   });
 }

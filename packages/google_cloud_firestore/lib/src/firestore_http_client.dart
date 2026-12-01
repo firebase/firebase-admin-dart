@@ -333,8 +333,13 @@ class FirestoreHttpClient {
   /// [cachedProjectId].
   ///
   /// Concurrent callers share one discovery. A failed discovery is not cached,
-  /// so the next call tries again.
+  /// so the next call tries again. Throws a [StateError] once [close] has been
+  /// called, like every request, instead of starting a discovery.
   Future<String> resolveProjectId() async {
+    if (_closeFuture != null) {
+      throw StateError('FirestoreHttpClient has already been closed.');
+    }
+
     final known = getProjectId();
     if (known != null) return known;
 

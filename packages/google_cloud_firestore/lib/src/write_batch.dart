@@ -115,13 +115,17 @@ class WriteBatch {
   }) async {
     _commited = true;
 
+    // Taken before any await, so a reset() while the project ID is still being
+    // discovered can't change what this commit sends.
+    final operations = [..._operations];
+
     if (firestore._knownProjectId == null) {
       await firestore._initializeIfNeeded();
     }
 
     final request = firestore_v1.CommitRequest(
       database: firestore._formattedDatabaseName,
-      writes: _operations.map((op) => op.op()).toList(),
+      writes: operations.map((op) => op.op()).toList(),
       transaction: transactionId.let(base64Decode),
     );
 
