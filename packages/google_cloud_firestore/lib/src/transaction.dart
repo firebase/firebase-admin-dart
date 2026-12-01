@@ -484,7 +484,7 @@ class Transaction {
           }
         });
 
-        unawaited(_transactionIdFuture!.then<void>((_) {}, onError: (_) {}));
+        _transactionIdFuture!.ignore();
 
         return resultFuture.then((r) {
           return r.result;
