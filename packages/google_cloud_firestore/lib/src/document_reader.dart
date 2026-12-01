@@ -53,7 +53,9 @@ class _DocumentReader<T> {
   }
 
   Future<_BatchGetResponse<T>> _get() async {
-    await firestore._initializeIfNeeded();
+    if (firestore._knownProjectId == null) {
+      await firestore._initializeIfNeeded();
+    }
     await _fetchDocuments();
 
     // BatchGetDocuments doesn't preserve document order. We use the request

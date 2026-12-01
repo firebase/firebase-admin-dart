@@ -370,8 +370,9 @@ class Firestore {
   ///
   /// Checks the cache, then an explicitly configured ID, then the synchronous
   /// discovery strategies. The async strategies (gcloud CLI, metadata server)
-  /// are handled by `_run()` and cached after the first API call, so this is
-  /// null on a fresh instance that relies on them.
+  /// are handled by [FirestoreHttpClient.resolveProjectId] and cached, so this
+  /// is null on a fresh instance that relies on them until [_initializeIfNeeded]
+  /// or the first API call completes.
   String? get _knownProjectId {
     return _firestoreClient.cachedProjectId ??
         _settings.projectId ??
@@ -384,8 +385,11 @@ class Firestore {
   /// Mirrors Node's `Firestore.initializeIfNeeded()`: [projectId] throws until
   /// the ID is known, and only the async strategies (gcloud CLI, metadata
   /// server) can find it on a fresh instance with no configured ID.
+  ///
+  /// Call it only when [_knownProjectId] is null, so a request whose project
+  /// is already known is still built synchronously, before the caller's next
+  /// statement can change the data it reads.
   Future<void> _initializeIfNeeded() async {
-    if (_knownProjectId != null) return;
     await _firestoreClient.resolveProjectId();
   }
 

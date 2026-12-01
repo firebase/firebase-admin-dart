@@ -8,7 +8,13 @@ governs:
   - packages/firebase_admin_sdk/lib/src/app/**
   - packages/firebase_admin_sdk/lib/src/*/*_http_client.dart
   - packages/firebase_admin_sdk/lib/src/firestore/**
-  - packages/google_cloud_firestore/lib/src/**
+  - packages/google_cloud_firestore/lib/src/firestore.dart
+  - packages/google_cloud_firestore/lib/src/firestore_http_client.dart
+  - packages/google_cloud_firestore/lib/src/*_reader.dart
+  - packages/google_cloud_firestore/lib/src/write_batch.dart
+  - packages/google_cloud_firestore/lib/src/collection_group.dart
+  - packages/google_cloud_firestore/lib/src/reference/query.dart
+  - packages/google_cloud_firestore/lib/src/reference/aggregate_query.dart
 sources:
   - id: resolve-sync
     resource: ../../../packages/firebase_admin_sdk/lib/src/app/firebase_app.dart
@@ -75,7 +81,7 @@ The maintainers' stated reason: apps configured with a service account for one p
 - **Must not:** let ambient environment variables override an explicit credential's project.
 - **Must not:** do async discovery on a synchronous construction path.
 - **Must not:** add per-service discovery logic outside `google_cloud_firestore`.
-- **Must:** in `google_cloud_firestore`, await `_initializeIfNeeded()` before building a resource name outside `_firestoreClient.v1`. `Firestore.projectId` throws until the ID is known, so a sync path that reads it fails on a fresh instance that relies on the gcloud CLI or the metadata server.
+- **Must:** in `google_cloud_firestore`, await `_initializeIfNeeded()` before building a resource name outside `_firestoreClient.v1`, and only when `_knownProjectId` is null, so a request with a known project is still built synchronously. `Firestore.projectId` throws until the ID is known, so a sync path that reads it fails on a fresh instance that relies on the gcloud CLI or the metadata server.
 
 # Related
 

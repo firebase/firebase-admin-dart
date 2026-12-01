@@ -51,7 +51,9 @@ class AggregateQuery {
     ExplainOptions? options,
   ]) async {
     final firestore = query.firestore;
-    await firestore._initializeIfNeeded();
+    if (firestore._knownProjectId == null) {
+      await firestore._initializeIfNeeded();
+    }
 
     final aggregationQuery = _toProto(
       parent: query._buildProtoParentPath(),
@@ -124,7 +126,9 @@ class AggregateQuery {
   /// ```
   Future<AggregateQuerySnapshot> get() async {
     final firestore = query.firestore;
-    await firestore._initializeIfNeeded();
+    if (firestore._knownProjectId == null) {
+      await firestore._initializeIfNeeded();
+    }
 
     final request = _toProto(
       parent: query._buildProtoParentPath(),

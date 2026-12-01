@@ -115,7 +115,9 @@ class WriteBatch {
   }) async {
     _commited = true;
 
-    await firestore._initializeIfNeeded();
+    if (firestore._knownProjectId == null) {
+      await firestore._initializeIfNeeded();
+    }
 
     final request = firestore_v1.CommitRequest(
       database: firestore._formattedDatabaseName,

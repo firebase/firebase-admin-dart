@@ -211,7 +211,8 @@ class FirestoreHttpClient {
   /// the credentials file at `GOOGLE_APPLICATION_CREDENTIALS`.
   ///
   /// Returns `null` when only async strategies (gcloud CLI, metadata server)
-  /// could succeed; those are handled by [_run] and cached in [cachedProjectId].
+  /// could succeed; those are handled by [resolveProjectId] and cached in
+  /// [cachedProjectId].
   String? getProjectId() {
     if (_cachedProjectId != null) return _cachedProjectId;
 

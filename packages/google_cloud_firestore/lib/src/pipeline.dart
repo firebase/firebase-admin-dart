@@ -2378,15 +2378,16 @@ extension _QueryToPipeline<T> on Query<T> {
     _FieldFilterInternal filter,
   ) {
     final target = field(filter.field);
-    final value = _PipelineProtoValue(
-      firestore._serializer.encodeValue(filter.value) ??
-          firestore_v1.Value(nullValue: protobuf_v1.NullValue.nullValue),
+    // Encoded when the request is built, after the project ID is known: a
+    // DocumentReference value embeds it.
+    final value = _PipelineProtoValue.lazy(
+      () => _encodeFilterValue(filter.value),
     );
 
     // `notIn` matches absent fields on Enterprise databases, so unlike every
     // other operator it must not be paired with an existence check.
     if (filter.op == WhereFilter.notIn) {
-      return target.notEqualAny(_protoArrayElements(value));
+      return target.notEqualAny(_arrayElements(filter.value, value));
     }
 
     final condition = switch (filter.op) {
@@ -2397,10 +2398,10 @@ extension _QueryToPipeline<T> on Query<T> {
       WhereFilter.equal => target.equal(value),
       WhereFilter.notEqual => target.notEqual(value),
       WhereFilter.arrayContains => target.arrayContains(value),
-      WhereFilter.isIn => target.equalAny(_protoArrayElements(value)),
+      WhereFilter.isIn => target.equalAny(_arrayElements(filter.value, value)),
       WhereFilter.arrayContainsAny => PipelineFunctions.arrayContainsAny(
         target,
-        _protoArrayElements(value),
+        _arrayElements(filter.value, value),
       ),
       WhereFilter.notIn => throw StateError('Handled above.'),
     };
@@ -2408,9 +2409,26 @@ extension _QueryToPipeline<T> on Query<T> {
     return and([target.exists(), condition]);
   }
 
-  /// Unpacks an encoded array so each element keeps its own encoded value.
-  List<PipelineExpression> _protoArrayElements(_PipelineProtoValue value) {
-    final values = value.value.arrayValue?.values ?? const [];
+  firestore_v1.Value _encodeFilterValue(Object? value) {
+    return firestore._serializer.encodeValue(value) ??
+        firestore_v1.Value(nullValue: protobuf_v1.NullValue.nullValue);
+  }
+
+  /// Splits an `in`-style filter value so each element keeps its own encoded
+  /// value, encoding each one lazily like [_fieldFilterToPipelineBooleanExpression].
+  List<PipelineExpression> _arrayElements(
+    Object? raw,
+    _PipelineProtoValue encoded,
+  ) {
+    if (raw is List) {
+      return [
+        // Matches the serializer, which drops elements that encode to null.
+        for (final element in raw)
+          if (element is! _FieldTransform)
+            _PipelineProtoValue.lazy(() => _encodeFilterValue(element)),
+      ];
+    }
+    final values = encoded.value.arrayValue?.values ?? const [];
     return [for (final element in values) _PipelineProtoValue(element)];
   }
 }
@@ -2506,9 +2524,15 @@ extension _VectorQueryToPipeline<T> on VectorQuery<T> {
 
 /// A Pipeline expression wrapping an already-encoded Firestore value.
 final class _PipelineProtoValue extends PipelineExpression {
-  const _PipelineProtoValue(this.value);
+  _PipelineProtoValue(firestore_v1.Value value) : _encode = (() => value);
 
-  final firestore_v1.Value value;
+  /// A value encoded on first use, when the pipeline is converted to a
+  /// request rather than when it is built.
+  _PipelineProtoValue.lazy(this._encode);
+
+  final firestore_v1.Value Function() _encode;
+
+  late final firestore_v1.Value value = _encode();
 
   @override
   firestore_v1.Value _toValue(Firestore firestore) => value;

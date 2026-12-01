@@ -13,6 +13,9 @@
 // limitations under the License.
 
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:google_cloud_firestore/google_cloud_firestore.dart';
 import 'package:google_cloud_firestore/src/firestore_http_client.dart';
@@ -197,6 +200,200 @@ void main() {
         expect(sent!.parent, _documents);
       },
     );
+
+    test(
+      'AggregateQuery.explain() resolves it before building the parent',
+      () async {
+        firestore_v1.RunAggregationQueryRequest? sent;
+        stubApi<Stream<firestore_v1.RunAggregationQueryResponse>>(
+          FakeFirestore(
+            runAggregationQuery: (request) {
+              sent = request;
+              return Stream.value(
+                firestore_v1.RunAggregationQueryResponse(
+                  explainMetrics: firestore_v1.ExplainMetrics(
+                    planSummary: firestore_v1.PlanSummary(),
+                  ),
+                ),
+              );
+            },
+          ),
+        );
+
+        await firestore.collection('col').count().explain();
+
+        expect(sent!.parent, _documents);
+      },
+    );
+
+    test('runTransaction() resolves it for reads and the commit', () async {
+      firestore_v1.BatchGetDocumentsRequest? read;
+      firestore_v1.CommitRequest? committed;
+      final api = FakeFirestore(
+        batchGetDocuments: (request) {
+          read = request;
+          return Stream.value(
+            firestore_v1.BatchGetDocumentsResponse(
+              transaction: Uint8List.fromList([1, 2, 3]),
+              missing: '$_documents/col/doc',
+              readTime: protobuf_v1.Timestamp(seconds: 1),
+            ),
+          );
+        },
+        commit: (request) async {
+          committed = request;
+          return _commitResponse();
+        },
+      );
+      stubApi<Stream<firestore_v1.BatchGetDocumentsResponse>>(api);
+      stubApi<firestore_v1.CommitResponse>(api);
+
+      await firestore.runTransaction((transaction) async {
+        final ref = firestore.doc('col/doc');
+        await transaction.get(ref);
+        transaction.set(ref, {'n': 1});
+      });
+
+      expect(read!.documents, ['$_documents/col/doc']);
+      expect(committed!.database, _database);
+      expect(committed!.writes.single.update!.name, '$_documents/col/doc');
+    });
+
+    test('Pipeline createFrom() encodes reference filters lazily', () async {
+      firestore_v1.ExecutePipelineRequest? sent;
+      stubApi<Stream<firestore_v1.ExecutePipelineResponse>>(
+        FakeFirestore(
+          executePipeline: (request) {
+            sent = request;
+            return Stream.value(firestore_v1.ExecutePipelineResponse());
+          },
+        ),
+      );
+
+      final pipeline = firestore.pipeline().createFrom(
+        firestore
+            .collection('col')
+            .where('owner', WhereFilter.equal, firestore.doc('u/1'))
+            .where('friend', WhereFilter.isIn, [firestore.doc('u/2')]),
+      );
+      expect(resolved, isNull);
+
+      await pipeline.execute();
+
+      final encoded = sent!.toJson().toString();
+      expect(encoded, contains('$_documents/u/1'));
+      expect(encoded, contains('$_documents/u/2'));
+    });
+
+    test('a failed discovery rejects the call without a request', () async {
+      when(
+        () => client.resolveProjectId(),
+      ).thenAnswer((_) async => throw StateError('metadata server down'));
+
+      await expectLater(
+        (firestore.batch()..delete(firestore.doc('col/doc'))).commit(),
+        throwsA(isA<StateError>()),
+      );
+      await expectLater(
+        firestore.doc('col/doc').get(),
+        throwsA(isA<StateError>()),
+      );
+      verifyNever(() => client.v1<Object?>(any()));
+    });
+  });
+
+  group('project ID already known', () {
+    test('WriteBatch.commit() builds its request synchronously', () async {
+      final client = MockFirestoreHttpClient();
+      when(() => client.cachedProjectId).thenReturn(_projectId);
+      final firestore = Firestore.internal(client: client);
+
+      firestore_v1.CommitRequest? sent;
+      when(() => client.v1<firestore_v1.CommitResponse>(any())).thenAnswer((
+        invocation,
+      ) async {
+        final fn =
+            invocation.positionalArguments[0]
+                as Future<firestore_v1.CommitResponse> Function(
+                  firestore_v1.Firestore,
+                  String,
+                );
+        return fn(
+          FakeFirestore(
+            commit: (request) async {
+              sent = request;
+              return _commitResponse();
+            },
+          ),
+          _projectId,
+        );
+      });
+
+      final batch = firestore.batch()..delete(firestore.doc('col/doc'));
+      final commit = batch.commit();
+      // Changes after commit() returns must not reach the sent request.
+      batch.reset();
+      await commit;
+
+      expect(sent!.writes, hasLength(1));
+    });
+  });
+
+  group('Firestore with the real FirestoreHttpClient', () {
+    late HttpServer server;
+    final paths = <String>[];
+
+    setUp(() async {
+      paths.clear();
+      server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((request) async {
+        paths.add(request.uri.path);
+        await request.drain<void>();
+        request.response
+          ..headers.contentType = ContentType.json
+          ..write(
+            jsonEncode({
+              'writeResults': [<String, Object?>{}],
+              'commitTime': '2026-01-01T00:00:00Z',
+            }),
+          );
+        await request.response.close();
+      });
+    });
+
+    tearDown(() => server.close(force: true));
+
+    test('discovers the project ID once for concurrent requests', () async {
+      var calls = 0;
+      final discovery = Completer<String>();
+      final firestore = Firestore.internal(
+        client: FirestoreHttpClient(
+          credential: Credential.fromApplicationDefaultCredentials(),
+          settings: Settings(
+            environmentOverride: {
+              'FIRESTORE_EMULATOR_HOST': '127.0.0.1:${server.port}',
+            },
+          ),
+          computeProjectId: () {
+            calls++;
+            return discovery.future;
+          },
+        ),
+      );
+      addTearDown(firestore.terminate);
+
+      final commits = Future.wait([
+        (firestore.batch()..delete(firestore.doc('col/a'))).commit(),
+        (firestore.batch()..delete(firestore.doc('col/b'))).commit(),
+      ]);
+      discovery.complete(_projectId);
+      await commits;
+
+      expect(calls, 1);
+      expect(firestore.projectId, _projectId);
+      expect(paths, everyElement(startsWith('/v1/$_documents:commit')));
+      expect(paths, hasLength(2));
+    });
   });
 
   group('FirestoreHttpClient.resolveProjectId()', () {
