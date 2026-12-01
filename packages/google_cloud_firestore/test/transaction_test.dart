@@ -16,10 +16,12 @@ import 'dart:async';
 import 'dart:core';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:google_cloud_firestore/google_cloud_firestore.dart';
 import 'package:google_cloud_firestore/src/firestore_http_client.dart';
 import 'package:google_cloud_firestore_v1/firestore.dart' as firestore_v1;
+import 'package:google_cloud_firestore_v1/testing.dart';
 import 'package:test/test.dart';
 
 import 'fixtures/helpers.dart' as helpers;
@@ -27,15 +29,18 @@ import 'fixtures/helpers.dart' as helpers;
 Firestore _makeFirestore() =>
     Firestore(settings: const Settings(projectId: 'unit-test-project'));
 
-/// Fails every request with [error] and counts the attempts.
+/// Fails requests with [error] and counts the attempts. With [api], only the
+/// first [failures] requests fail and the rest are served by [api].
 class _FailingHttpClient extends FirestoreHttpClient {
-  _FailingHttpClient(this.error)
+  _FailingHttpClient(this.error, {this.api, this.failures = 0})
     : super(
         credential: Credential.fromApplicationDefaultCredentials(),
         settings: const Settings(projectId: 'unit-test-project'),
       );
 
   final Exception error;
+  final firestore_v1.Firestore? api;
+  final int failures;
   int calls = 0;
 
   @override
@@ -43,7 +48,9 @@ class _FailingHttpClient extends FirestoreHttpClient {
     Future<R> Function(firestore_v1.Firestore api, String projectId) fn,
   ) async {
     calls++;
-    throw error;
+    final api = this.api;
+    if (api == null || calls <= failures) throw error;
+    return fn(api, 'unit-test-project');
   }
 }
 
@@ -430,6 +437,46 @@ void main() {
         );
         expect(r.uncaught, isEmpty);
         expect(client.calls, 2);
+      }, timeout: const Timeout(Duration(seconds: 10)));
+
+      test('recovering on retry reports nothing as uncaught', () async {
+        final transactionId = Uint8List.fromList([1, 2, 3]);
+        Uint8List? committedTransaction;
+        client = _FailingHttpClient(
+          FirestoreException(FirestoreClientErrorCode.unavailable, 'down'),
+          failures: 1,
+          api: FakeFirestore(
+            batchGetDocuments: (request) => Stream.value(
+              firestore_v1.BatchGetDocumentsResponse(
+                transaction: transactionId,
+                missing: request.documents.single,
+              ),
+            ),
+            commit: (request) async {
+              committedTransaction = request.transaction;
+              return firestore_v1.CommitResponse();
+            },
+          ),
+        );
+        failing = Firestore.internal(
+          settings: const Settings(projectId: 'unit-test-project'),
+          client: client,
+        );
+        Object? result;
+
+        final r = await _runGuarded(() async {
+          result = await failing.runTransaction(
+            (tx) async => (await tx.get(failing.doc('c/d'))).exists,
+            transactionOptions: ReadWriteTransactionOptions(maxAttempts: 2),
+          );
+        });
+
+        expect(r.thrown, isNull);
+        expect(result, isFalse);
+        expect(r.uncaught, isEmpty);
+        // The failed read, then the retried read and its commit.
+        expect(client.calls, 3);
+        expect(committedTransaction, transactionId);
       }, timeout: const Timeout(Duration(seconds: 10)));
 
       test('queued reads still fail with the first read error', () async {
