@@ -495,6 +495,7 @@ interface class Query<T> {
   }
 
   Future<QuerySnapshot<T>> _get({required String? transactionId}) async {
+    await firestore._initializeIfNeeded();
     final request = _toProto(
       parent: _buildProtoParentPath(),
       transactionId: transactionId,

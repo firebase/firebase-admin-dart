@@ -182,13 +182,23 @@ class Http2WithHttp1FallbackClient extends BaseClient {
 ///
 /// Provides authenticated API access with automatic project ID discovery.
 class FirestoreHttpClient {
-  FirestoreHttpClient({required this.credential, required Settings settings})
-    : _settings = settings;
+  FirestoreHttpClient({
+    required this.credential,
+    required Settings settings,
+    @visibleForTesting Future<String> Function()? computeProjectId,
+  }) : _settings = settings,
+       _computeProjectId = computeProjectId ?? google_cloud.computeProjectId;
 
   final Credential credential;
   final Settings _settings;
 
+  /// The async discovery strategies (gcloud CLI, metadata server).
+  final Future<String> Function() _computeProjectId;
+
   String? _cachedProjectId;
+
+  /// The in-flight async discovery, shared by concurrent callers.
+  Future<String>? _pendingProjectId;
 
   String? get cachedProjectId => _cachedProjectId;
 
@@ -317,14 +327,31 @@ class FirestoreHttpClient {
     );
   }
 
+  /// Resolves the project ID, falling back to the async strategies (gcloud
+  /// CLI, metadata server) when [getProjectId] finds none, and caches it in
+  /// [cachedProjectId].
+  ///
+  /// Concurrent callers share one discovery. A failed discovery is not cached,
+  /// so the next call tries again.
+  Future<String> resolveProjectId() async {
+    final known = getProjectId();
+    if (known != null) return known;
+
+    final pending = _pendingProjectId ??= _computeProjectId().then(
+      (projectId) => _cachedProjectId = projectId,
+    );
+    try {
+      return await pending;
+    } finally {
+      if (identical(_pendingProjectId, pending)) _pendingProjectId = null;
+    }
+  }
+
   Future<R> _run<R>(
     Future<R> Function(googleapis_auth.AuthClient client, String projectId) fn,
   ) async {
     final client = await _client;
-
-    final projectId = getProjectId() ?? await google_cloud.computeProjectId();
-
-    _cachedProjectId = projectId;
+    final projectId = await resolveProjectId();
 
     return firestoreGuard(() => fn(client, projectId));
   }

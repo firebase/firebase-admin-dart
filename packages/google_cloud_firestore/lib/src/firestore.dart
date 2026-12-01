@@ -378,6 +378,17 @@ class Firestore {
         _firestoreClient.getProjectId();
   }
 
+  /// Resolves the project ID before code that builds resource names
+  /// synchronously, such as a commit request or a query's parent path.
+  ///
+  /// Mirrors Node's `Firestore.initializeIfNeeded()`: [projectId] throws until
+  /// the ID is known, and only the async strategies (gcloud CLI, metadata
+  /// server) can find it on a fresh instance with no configured ID.
+  Future<void> _initializeIfNeeded() async {
+    if (_knownProjectId != null) return;
+    await _firestoreClient.resolveProjectId();
+  }
+
   /// Returns the Database ID for this Firestore instance.
   String get databaseId => _settings.databaseId ?? '(default)';
 

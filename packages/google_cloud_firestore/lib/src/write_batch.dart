@@ -115,6 +115,8 @@ class WriteBatch {
   }) async {
     _commited = true;
 
+    await firestore._initializeIfNeeded();
+
     final request = firestore_v1.CommitRequest(
       database: firestore._formattedDatabaseName,
       writes: _operations.map((op) => op.op()).toList(),
