@@ -266,7 +266,11 @@ class Transaction {
       );
     }
     if (documentsRefs.isEmpty) {
-      throw ArgumentError('documentRefs must not be an empty array.');
+      throw ArgumentError.value(
+        documentsRefs,
+        'documentsRefs',
+        'must not be empty',
+      );
     }
     return _withLazyStartedTransaction<
       List<DocumentReference<T>>,
