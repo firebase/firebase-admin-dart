@@ -422,11 +422,11 @@ class Transaction {
     })
     resultFn,
   }) {
-    if (_transactionIdFuture != null) {
+    if (_transactionIdFuture case final transactionIdFuture?) {
       // Simply queue this subsequent read operation after the first read
       // operation has resolved and we don't expect a transaction ID in the
       // response because we are not starting a new transaction
-      return _transactionIdFuture!
+      return transactionIdFuture
           .then(
             (transactionId) => resultFn(
               docRef,
@@ -470,7 +470,7 @@ class Transaction {
 
         // Ensure _transactionIdFuture is assigned synchronously so that
         // subsequent operations will not race to start another transaction
-        _transactionIdFuture = resultFuture.then((r) {
+        final transactionIdFuture = resultFuture.then((r) {
           if (r.transaction case final transaction?) {
             return transaction;
           } else {
@@ -484,7 +484,8 @@ class Transaction {
           }
         });
 
-        _transactionIdFuture!.ignore();
+        transactionIdFuture.ignore();
+        _transactionIdFuture = transactionIdFuture;
 
         return resultFuture.then((r) {
           return r.result;
