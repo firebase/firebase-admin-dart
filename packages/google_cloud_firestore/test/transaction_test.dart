@@ -205,6 +205,30 @@ void main() {
       });
     });
 
+    group('getAll() with no documents', () {
+      test('throws ArgumentError', () async {
+        final tx = Transaction(firestore, null);
+
+        await expectLater(
+          tx.getAll(<DocumentReference<Object?>>[]),
+          throwsArgumentError,
+        );
+      });
+
+      test('fails a read-write transaction once, without retrying', () async {
+        var callCount = 0;
+
+        await expectLater(
+          firestore.runTransaction((tx) {
+            callCount++;
+            return tx.getAll(<DocumentReference<Object?>>[]);
+          }),
+          throwsArgumentError,
+        );
+        expect(callCount, 1);
+      });
+    });
+
     group('retry logic', () {
       final nonRetryableCodes = [
         (FirestoreClientErrorCode.notFound, 'notFound'),
