@@ -394,6 +394,20 @@ void main() {
         expect(r.uncaught, isEmpty);
       });
 
+      test('getQuery: error reaches the caller only', () async {
+        const error = SocketException('read failed');
+        useError(error);
+
+        final r = await _runGuarded(
+          () => failing.runTransaction(
+            (tx) => tx.getQuery(failing.collection('c')),
+          ),
+        );
+
+        expect(r.thrown, same(error));
+        expect(r.uncaught, isEmpty);
+      });
+
       test('retried attempts report nothing as uncaught', () async {
         useError(
           FirestoreException(FirestoreClientErrorCode.unavailable, 'down'),
