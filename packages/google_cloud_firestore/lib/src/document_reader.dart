@@ -33,6 +33,10 @@ class _DocumentReader<T> {
        assert(
          [transactionId, readTime, transactionOptions].nonNulls.length <= 1,
          'Only transactionId or readTime or transactionOptions must be provided. transactionId = $transactionId, readTime = $readTime, transactionOptions = $transactionOptions',
+       ),
+       assert(
+         transactionOptions == null || documents.isNotEmpty,
+         'Starting a transaction needs at least one document: with none, no request is sent and no transaction ID comes back.',
        );
 
   String? _retrievedTransactionId;
