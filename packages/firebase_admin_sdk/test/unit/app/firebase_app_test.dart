@@ -491,7 +491,7 @@ void main() {
       late Future<String> Function() discover;
 
       FirebaseApp createApp() {
-        final app = FirebaseApp(
+        final app = FirebaseApp.withProjectIdDiscovery(
           options: const AppOptions(),
           name: 'project-id-cache-${DateTime.now().microsecondsSinceEpoch}',
           wasInitializedFromEnv: false,
@@ -555,6 +555,43 @@ void main() {
 
         expect(lookups, 3);
       });
+
+      test(
+        'delivers a failed shared lookup to callers in other error zones',
+        () async {
+          final app = createApp();
+          // Created on first use, so the lookup belongs to the first caller's
+          // error zone, as a real discovery would.
+          late Completer<String> completer;
+          discover = () => (completer = Completer<String>()).future;
+          final uncaught = <Object>[];
+
+          Future<Object?> callInOwnZone() {
+            final result = Completer<Object?>();
+            runZonedGuarded(
+              () => withoutSyncSources(
+                app.getProjectId,
+              ).then(result.complete, onError: result.complete),
+              (error, _) => uncaught.add(error),
+            );
+            return result.future;
+          }
+
+          final first = callInOwnZone();
+          final second = callInOwnZone();
+          completer.completeError(StateError('no project'));
+
+          expect(
+            await Future.wait([
+              first,
+              second,
+            ]).timeout(const Duration(seconds: 5)),
+            everyElement(isStateError),
+          );
+          expect(uncaught, isEmpty);
+          expect(lookups, 1);
+        },
+      );
 
       test('lets synchronous sources win over the cached value', () async {
         final app = createApp();

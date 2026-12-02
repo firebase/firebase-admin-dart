@@ -18,12 +18,12 @@ sources:
     title: The async resolver, which adds discovery
   - id: discovery-cache
     resource: ../../../packages/firebase_admin_sdk/lib/src/app/firebase_app.dart
-    symbol: final pending = _pendingProjectId ??= _computeProjectId()
+    symbol: final pending = _pendingProjectId ??= Future.sync(_computeProjectId)
     title: The per-app cache and shared in-flight discovery in `getProjectId`
   - id: discovery-seam
     resource: ../../../packages/firebase_admin_sdk/lib/src/app/firebase_app.dart
-    symbol: '@visibleForTesting Future<String> Function()? computeProjectId,'
-    title: The test seam that replaces async discovery
+    symbol: FirebaseApp.withProjectIdDiscovery({
+    title: The internal constructor that replaces async discovery in tests
   - id: node-messaging-cache
     resource: https://github.com/firebase/firebase-admin-node/blob/main/src/messaging/messaging.ts
     title: Node caches the project ID per service; google-auth-library caches it in `GoogleAuth`
@@ -42,7 +42,7 @@ sources:
 - Enforced by: nothing; review only.
 - The order, how an injected environment replaces the process environment, and the sync/async split: the dartdoc of `resolveProjectIdSync` in `firebase_app.dart`.[^resolve-sync]
 - Async discovery last: `getProjectId` in `firebase_app.dart`, through `package:google_cloud`.[^get-project-id]
-- The discovered project ID is cached per app, with one shared in-flight lookup and no caching of failures: `getProjectId` in `firebase_app.dart`.[^discovery-cache] Tests replace discovery through the `computeProjectId` constructor parameter.[^discovery-seam]
+- The discovered project ID is cached per app, with one shared in-flight lookup and no caching of failures: `getProjectId` in `firebase_app.dart`.[^discovery-cache] The shared lookup carries a failure as a value, so callers in other error zones get the error instead of hanging. Tests replace discovery through the `@internal` `FirebaseApp.withProjectIdDiscovery` constructor.[^discovery-seam]
 - Empty variables are skipped: `_projectIdFromEnvironment` in `firebase_app.dart`.[^env-non-empty]
 
 # Decision
@@ -67,7 +67,8 @@ The maintainers' stated reason: apps configured with a service account for one p
 - **Must not:** do async discovery on a synchronous construction path.
 - **Must not:** add per-service discovery logic.
 - **Must not:** cache the synchronous sources or a failed discovery, or start a discovery for a deleted app.
-- **Must:** replace discovery in tests with the `computeProjectId` seam, never by shelling out to `gcloud`.
+- **Must not:** let the shared lookup complete with an error; an error can't cross error zones, so other callers would hang.
+- **Must:** replace discovery in tests with `FirebaseApp.withProjectIdDiscovery`, never by shelling out to `gcloud`.
 
 # Related
 
@@ -78,7 +79,7 @@ The maintainers' stated reason: apps configured with a service account for one p
 [^resolve-sync]: The `resolveProjectIdSync()` dartdoc
 [^get-project-id]: `getProjectId()`
 [^discovery-cache]: `getProjectId()`'s cache
-[^discovery-seam]: `FirebaseApp(computeProjectId:)`
+[^discovery-seam]: `FirebaseApp.withProjectIdDiscovery`
 [^node-messaging-cache]: firebase-admin-node `Messaging.projectId` in `messaging.ts`
 [^env-non-empty]: `_projectIdFromEnvironment`
 [^stale-getter-doc]: The `projectId` getter's dartdoc

@@ -23,8 +23,18 @@ class FirebaseApp {
     required this.options,
     required this.name,
     required this.wasInitializedFromEnv,
-    @visibleForTesting Future<String> Function()? computeProjectId,
-  }) : _computeProjectId = computeProjectId ?? google_cloud.computeProjectId;
+  }) : _computeProjectId = google_cloud.computeProjectId;
+
+  /// Creates an app whose async project ID discovery is replaced by
+  /// [computeProjectId], so tests don't shell out to gcloud.
+  @internal
+  @visibleForTesting
+  FirebaseApp.withProjectIdDiscovery({
+    required this.options,
+    required this.name,
+    required this.wasInitializedFromEnv,
+    required Future<String> Function() computeProjectId,
+  }) : _computeProjectId = computeProjectId;
 
   static final _defaultAppRegistry = AppRegistry.getDefault();
 
@@ -163,8 +173,10 @@ class FirebaseApp {
   /// The project ID found by async discovery, reused by later calls.
   String? _discoveredProjectId;
 
-  /// The in-flight async discovery, shared by concurrent callers.
-  Future<String>? _pendingProjectId;
+  /// The in-flight async discovery, shared by concurrent callers. It never
+  /// completes with an error: a failure is carried as a value, so callers in
+  /// other error zones still receive it instead of hanging.
+  Future<(String?, Object?, StackTrace?)>? _pendingProjectId;
 
   /// Resolves the project ID, falling back to async discovery through the
   /// gcloud CLI or the GCE metadata server when [resolveProjectIdSync] returns
@@ -195,11 +207,15 @@ class FirebaseApp {
     final discovered = _discoveredProjectId;
     if (discovered != null) return discovered;
 
-    final pending = _pendingProjectId ??= _computeProjectId().then(
-      (projectId) => _discoveredProjectId = projectId,
+    final pending = _pendingProjectId ??= Future.sync(_computeProjectId).then(
+      (projectId) => (_discoveredProjectId = projectId, null, null),
+      onError: (Object error, StackTrace stackTrace) =>
+          (null, error, stackTrace),
     );
     try {
-      return await pending;
+      final (projectId, error, stackTrace) = await pending;
+      if (error != null) Error.throwWithStackTrace(error, stackTrace!);
+      return projectId!;
     } finally {
       if (identical(_pendingProjectId, pending)) _pendingProjectId = null;
     }
