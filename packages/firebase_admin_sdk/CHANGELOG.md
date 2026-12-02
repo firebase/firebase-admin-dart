@@ -1,6 +1,7 @@
 ## 0.6.2-wip
 
 - Fixed `MultiFactorInfo` parsing `enrolledAt` as epoch milliseconds. Identity Toolkit returns an RFC 3339 timestamp, so every enrolled factor was dropped from `UserRecord.multiFactor` and `enrolledFactors` was always empty.
+- Identity Toolkit requests now retry on HTTP 503, like the Node.js SDK: up to 4 retries, after the `Retry-After` delay or after 0 s, 1 s, 2 s and 4 s. Before, a brief Identity Toolkit outage made calls such as `getUser` throw `auth/internal-error`.
 
 ## 0.6.1
 

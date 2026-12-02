@@ -23,7 +23,7 @@ sources:
     title: The Auth library root, with its transport files as parts
   - id: auth-barrel
     resource: ../../../packages/firebase_admin_sdk/lib/auth.dart
-    symbol: hide AuthHttpClient
+    symbol: AuthHttpClient,
     title: A barrel with a `hide` deny-list
   - id: functions-barrel
     resource: ../../../packages/firebase_admin_sdk/lib/functions.dart
