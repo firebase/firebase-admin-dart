@@ -198,7 +198,12 @@ class FirestoreHttpClient {
   String? _cachedProjectId;
 
   /// The in-flight async discovery, shared by concurrent callers.
-  Future<String>? _pendingProjectId;
+  ///
+  /// It never completes with an error: a failure is carried as a value and
+  /// rethrown by each caller. Dart doesn't deliver a future's error to a
+  /// listener in another error zone, so a failing shared future would leave a
+  /// caller in a different `runZonedGuarded` waiting forever.
+  Future<(String?, Object?, StackTrace?)>? _pendingProjectId;
 
   String? get cachedProjectId => _cachedProjectId;
 
@@ -343,11 +348,15 @@ class FirestoreHttpClient {
     final known = getProjectId();
     if (known != null) return known;
 
-    final pending = _pendingProjectId ??= _computeProjectId().then(
-      (projectId) => _cachedProjectId = projectId,
+    final pending = _pendingProjectId ??= Future.sync(_computeProjectId).then(
+      (projectId) => (_cachedProjectId = projectId, null, null),
+      onError: (Object error, StackTrace stackTrace) =>
+          (null, error, stackTrace),
     );
     try {
-      return await pending;
+      final (projectId, error, stackTrace) = await pending;
+      if (error != null) Error.throwWithStackTrace(error, stackTrace!);
+      return projectId!;
     } finally {
       if (identical(_pendingProjectId, pending)) _pendingProjectId = null;
     }

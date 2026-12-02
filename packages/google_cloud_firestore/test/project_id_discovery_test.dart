@@ -479,6 +479,41 @@ void main() {
       expect(calls, 1);
     });
 
+    test(
+      'delivers a failed shared discovery to callers in other error zones',
+      () async {
+        // Created inside the lookup, so it belongs to the first caller's error
+        // zone like a real discovery would.
+        late Completer<String> discovery;
+        final client = createClient(() {
+          discovery = Completer<String>();
+          return discovery.future;
+        });
+
+        Future<String> callInOwnZone() {
+          final outcome = Completer<String>();
+          runZonedGuarded(
+            () => client.resolveProjectId().then(
+              (_) => outcome.complete('ok'),
+              onError: (Object e) => outcome.complete('failed: $e'),
+            ),
+            (e, _) => outcome.complete('uncaught: $e'),
+          );
+          return outcome.future;
+        }
+
+        final a = callInOwnZone();
+        final b = callInOwnZone();
+        discovery.completeError(StateError('metadata server down'));
+
+        final results = await Future.wait([
+          a,
+          b,
+        ]).timeout(const Duration(seconds: 5));
+        expect(results, everyElement(startsWith('failed: Bad state')));
+      },
+    );
+
     test('retries discovery after a failure', () async {
       var calls = 0;
       final client = createClient(() async {
