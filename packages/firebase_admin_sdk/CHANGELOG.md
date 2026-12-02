@@ -1,5 +1,6 @@
 ## 0.5.7-wip
 
+- Cache the project ID that `FirebaseApp` discovers through the gcloud CLI or the metadata server, so admin requests and token verification no longer run `gcloud config config-helper` on every call. Concurrent calls share one lookup, and a failed lookup is retried on the next call.
 - **Breaking:** `sendEachForMulticast` now accepts `MulticastMessagePayload`; implementers of `Messaging` must update overrides to use the wider parameter type. Add `FidMulticastMessage` for sending to multiple Firebase Installation IDs, and allow mixed token and FID targets in `MulticastMessage`. Deprecate `MulticastMessage` and its `tokens` field in favor of FIDs. (thanks to @jt274)
 - Added Remote Config through `app.remoteConfig()`: read, validate, publish and roll back templates, list versions, and fetch a server template and evaluate it in process with `ServerTemplate.evaluate`.
 - Require `http2: ^3.2.0`, whose `Http2Client` uses 4 MiB stream and 16 MiB connection receive windows instead of 64 KiB, so concurrent requests over the pooled `FirebaseApp.client` connection are no longer throttled to 64 KiB per round trip.

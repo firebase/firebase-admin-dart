@@ -23,7 +23,8 @@ class FirebaseApp {
     required this.options,
     required this.name,
     required this.wasInitializedFromEnv,
-  });
+    @visibleForTesting Future<String> Function()? computeProjectId,
+  }) : _computeProjectId = computeProjectId ?? google_cloud.computeProjectId;
 
   static final _defaultAppRegistry = AppRegistry.getDefault();
 
@@ -156,16 +157,53 @@ class FirebaseApp {
         : _createDefaultClient();
   }
 
+  /// The async discovery strategies (gcloud CLI, metadata server).
+  final Future<String> Function() _computeProjectId;
+
+  /// The project ID found by async discovery, reused by later calls.
+  String? _discoveredProjectId;
+
+  /// The in-flight async discovery, shared by concurrent callers.
+  Future<String>? _pendingProjectId;
+
+  /// Resolves the project ID, falling back to async discovery through the
+  /// gcloud CLI or the GCE metadata server when [resolveProjectIdSync] returns
+  /// null.
+  ///
+  /// The synchronous sources are read on every call, so they always win. Only
+  /// the discovered project ID is cached, per app: concurrent callers share one
+  /// discovery, and a failed discovery is not cached, so the next call tries
+  /// again. A call that passes [environment] neither reads nor fills the
+  /// cache. A [projectIdOverride] always resolves synchronously.
+  ///
+  /// Throws a `FirebaseAppException` with code `app/app-deleted` instead of
+  /// starting a discovery once the app has been closed.
   @internal
   Future<String> getProjectId({
     String? projectIdOverride,
     Map<String, String>? environment,
-  }) async =>
-      resolveProjectIdSync(
-        projectIdOverride: projectIdOverride,
-        environment: environment,
-      ) ??
-      await google_cloud.computeProjectId();
+  }) async {
+    final known = resolveProjectIdSync(
+      projectIdOverride: projectIdOverride,
+      environment: environment,
+    );
+    if (known != null) return known;
+
+    _checkDestroyed();
+    if (environment != null) return _computeProjectId();
+
+    final discovered = _discoveredProjectId;
+    if (discovered != null) return discovered;
+
+    final pending = _pendingProjectId ??= _computeProjectId().then(
+      (projectId) => _discoveredProjectId = projectId,
+    );
+    try {
+      return await pending;
+    } finally {
+      if (identical(_pendingProjectId, pending)) _pendingProjectId = null;
+    }
+  }
 
   /// Resolves the project ID without performing any asynchronous work.
   ///
