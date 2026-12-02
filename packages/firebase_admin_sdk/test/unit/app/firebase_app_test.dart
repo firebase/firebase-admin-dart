@@ -654,6 +654,77 @@ void main() {
 
         expect(lookups, 0);
       });
+
+      test(
+        'still returns a cached project ID once the app is closed',
+        () async {
+          final app = createApp();
+
+          await withoutSyncSources(() async {
+            expect(await app.getProjectId(), 'discovered-project');
+            await app.close();
+            expect(await app.getProjectId(), 'discovered-project');
+          });
+
+          expect(lookups, 1);
+        },
+      );
+
+      test('retries after a shared lookup fails', () async {
+        final app = createApp();
+        final completer = Completer<String>();
+        discover = () => completer.future;
+
+        await withoutSyncSources(() async {
+          final failed = Future.wait([
+            app.getProjectId().then<Object>(
+              (id) => id,
+              onError: (Object e) => e,
+            ),
+            app.getProjectId().then<Object>(
+              (id) => id,
+              onError: (Object e) => e,
+            ),
+          ]);
+          completer.completeError(StateError('no project'));
+          expect(await failed, everyElement(isStateError));
+
+          discover = () async => 'discovered-project';
+          expect(await app.getProjectId(), 'discovered-project');
+        });
+
+        expect(lookups, 2);
+      });
+
+      test('retries after the lookup throws synchronously', () async {
+        final app = createApp();
+        discover = () => throw StateError('no project');
+
+        await withoutSyncSources(() async {
+          await expectLater(app.getProjectId(), throwsStateError);
+
+          discover = () async => 'discovered-project';
+          expect(await app.getProjectId(), 'discovered-project');
+        });
+
+        expect(lookups, 2);
+      });
+
+      test('keeps a separate cache for each app', () async {
+        final first = createApp();
+        final second = createApp();
+        var next = 0;
+        discover = () async => 'project-${next++}';
+
+        await withoutSyncSources(() async {
+          expect(await first.getProjectId(), 'project-0');
+          expect(await second.getProjectId(), 'project-1');
+          expect(await first.getProjectId(), 'project-0');
+          expect(await second.getProjectId(), 'project-1');
+        });
+
+        expect(lookups, 2);
+      });
     });
 
     group('resolveProjectIdSync', () {

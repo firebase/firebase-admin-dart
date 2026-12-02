@@ -18,8 +18,8 @@ sources:
     title: The async resolver, which adds discovery
   - id: discovery-cache
     resource: ../../../packages/firebase_admin_sdk/lib/src/app/firebase_app.dart
-    symbol: final pending = _pendingProjectId ??= Future.sync(_computeProjectId)
-    title: The per-app cache and shared in-flight discovery in `getProjectId`
+    symbol: String? _discoveredProjectId;
+    title: The per-app cache of the discovered project ID, used by `getProjectId`
   - id: discovery-seam
     resource: ../../../packages/firebase_admin_sdk/lib/src/app/firebase_app.dart
     symbol: FirebaseApp.withProjectIdDiscovery({

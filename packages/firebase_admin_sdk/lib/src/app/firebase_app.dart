@@ -188,8 +188,9 @@ class FirebaseApp {
   /// again. A call that passes [environment] neither reads nor fills the
   /// cache. A [projectIdOverride] always resolves synchronously.
   ///
-  /// Throws a `FirebaseAppException` with code `app/app-deleted` instead of
-  /// starting a discovery once the app has been closed.
+  /// Once the app has been closed, a project ID that is already known is still
+  /// returned, but a call that would start a discovery throws a
+  /// `FirebaseAppException` with code `app/app-deleted` instead.
   @internal
   Future<String> getProjectId({
     String? projectIdOverride,
@@ -201,12 +202,15 @@ class FirebaseApp {
     );
     if (known != null) return known;
 
-    _checkDestroyed();
-    if (environment != null) return _computeProjectId();
+    if (environment != null) {
+      _checkDestroyed();
+      return _computeProjectId();
+    }
 
     final discovered = _discoveredProjectId;
     if (discovered != null) return discovered;
 
+    _checkDestroyed();
     final pending = _pendingProjectId ??= Future.sync(_computeProjectId).then(
       (projectId) => (_discoveredProjectId = projectId, null, null),
       onError: (Object error, StackTrace stackTrace) =>
