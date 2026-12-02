@@ -468,6 +468,89 @@ void main() {
     });
   });
 
+  group('cursor equality (unit)', () {
+    late Firestore firestore;
+
+    setUp(() {
+      firestore = Firestore.internal(
+        settings: const Settings(projectId: mockProjectId),
+        client: MockFirestoreHttpClient(),
+      );
+    });
+
+    Query<DocumentData> startAt(List<Object?> values) =>
+        firestore.collection('col').orderBy('a').startAt(values);
+
+    test('compares values by their encoded form', () {
+      expect(startAt([1]), startAt([1]));
+      expect(startAt([1]).hashCode, startAt([1]).hashCode);
+      expect(startAt([1]), isNot(startAt([1.0])));
+      expect(startAt([1]), isNot(startAt([2])));
+      expect(
+        startAt([
+          {
+            'ref': firestore.doc('col/a'),
+            'list': [1, 'x'],
+          },
+        ]),
+        startAt([
+          {
+            'ref': firestore.doc('col/a'),
+            'list': [1, 'x'],
+          },
+        ]),
+      );
+      expect(
+        startAt([
+          {'ref': firestore.doc('col/a')},
+        ]),
+        isNot(
+          startAt([
+            {'ref': firestore.doc('col/b')},
+          ]),
+        ),
+      );
+      expect(
+        firestore.collection('col').orderBy('a').startAt([1]),
+        isNot(firestore.collection('col').orderBy('a').startAfter([1])),
+      );
+    });
+
+    test('keeps the values as they were when the cursor was set', () {
+      final list = [1, 2];
+      final map = <String, Object?>{'a': 1};
+      final query = startAt([
+        {'list': list, 'map': map},
+      ]);
+
+      list.add(3);
+      map['a'] = Object();
+
+      expect(
+        query,
+        startAt([
+          {
+            'list': [1, 2],
+            'map': {'a': 1},
+          },
+        ]),
+      );
+    });
+
+    test('ignores the converter of a reference', () {
+      final ref = firestore.doc('col/a');
+      expect(
+        startAt([ref]),
+        startAt([
+          ref.withConverter<Object?>(
+            fromFirestore: (snapshot) => snapshot.data(),
+            toFirestore: (value) => {},
+          ),
+        ]),
+      );
+    });
+  });
+
   group('query interface', () {
     late Firestore firestore;
 

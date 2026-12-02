@@ -2475,7 +2475,13 @@ PipelineBooleanExpression _cursorCondition(
   }
 
   var expression = orderings[size - 1]._expression;
-  var value = _PipelineProtoValue(cursor.values[size - 1]);
+  // Encoded when the pipeline becomes a request: a reference needs the
+  // project ID, which may not be discovered yet.
+  _PipelineProtoValue valueAt(int i) => _PipelineProtoValue.lazy(
+    () => _encodeCursorValue(cursor.values[i], cursor.serializer),
+  );
+
+  var value = valueAt(size - 1);
 
   var condition = compare(orderings[size - 1], value);
   // An inclusive bound also matches the cursor value itself.
@@ -2485,7 +2491,7 @@ PipelineBooleanExpression _cursorCondition(
 
   for (var i = size - 2; i >= 0; i--) {
     expression = orderings[i]._expression;
-    value = _PipelineProtoValue(cursor.values[i]);
+    value = valueAt(i);
     condition = or([
       compare(orderings[i], value),
       and([equal(expression, value), condition]),
