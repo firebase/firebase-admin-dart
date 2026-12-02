@@ -40,6 +40,10 @@ sources:
     resource: ../../../packages/google_cloud_firestore/lib/src/firestore_http_client.dart
     symbol: Future<String> resolveProjectId()
     title: Firestore's own resolver, which shares one async discovery
+  - id: firestore-sync-order
+    resource: ../../../packages/google_cloud_firestore/lib/src/firestore_http_client.dart
+    symbol: This is the single source of truth for which project ID wins.
+    title: Firestore's sync order, in the `FirestoreHttpClient.getProjectId()` dartdoc
   - id: firestore-initialize
     resource: ../../../packages/google_cloud_firestore/lib/src/firestore.dart
     symbol: Future<void>? _initializeIfNeeded()
@@ -60,6 +64,7 @@ sources:
 
 - Admin Firestore hands over only what `resolveProjectIdSync` finds, in `firestore.dart`.[^admin-firestore-sync]
 - `google_cloud_firestore` discovers the rest itself: `resolveProjectId` in `firestore_http_client.dart`.[^firestore-resolve]
+- Firestore's own order lives only in `FirestoreHttpClient.getProjectId()`, and `Firestore._knownProjectId` delegates to it.[^firestore-sync-order][^firestore-initialize]
 - Async entry points await `_initializeIfNeeded` in `firestore.dart` before building a resource name.[^firestore-initialize]
 
 # Decision
@@ -69,6 +74,8 @@ Every service resolves the project ID through `FirebaseApp.resolveProjectIdSync(
 Per-service discovery, such as an earlier `ProjectIdProvider`, was replaced by this shared resolver. The discovery sources themselves live upstream in `google_cloud`.
 
 Firestore is the exception, because `google_cloud_firestore` never imports the admin SDK. It keeps its own resolver, and like Node's `initializeIfNeeded()`,[^node-initialize] it resolves the project ID asynchronously before the first request instead of requiring it up front. Resource names embed the project, so they are built only after that.
+
+Firestore's order differs from the admin resolver's in one place. `FirebaseApp.resolveProjectIdSync()` lets an injected environment outrank `AppOptions.projectId`, while `google_cloud_firestore` ranks `Settings.projectId` first, as Node's `@google-cloud/firestore` does, then the credential's project, then the environment (zone env, else `Settings.environmentOverride`, else the process environment and credentials file). Credential before environment follows the Node Admin SDK's `getExplicitProjectId`, not Node Firestore, whose google-auth-library reads the environment before the key file. The two agree in practice because admin Firestore passes the admin resolver's answer as `Settings.projectId`. Before this was unified, Firestore had two lookups in opposite orders, so with `Settings.projectId` and `environmentOverride` disagreeing, the first request used one project and later requests silently switched to the other.
 
 **Trap:** the dartdoc of the `projectId` getter tells services to use `ProjectIdProvider.discoverProjectId()`, which doesn't exist.[^stale-getter-doc] Use the resolver.
 
@@ -81,6 +88,7 @@ The maintainers' stated reason: apps configured with a service account for one p
 - **Must not:** let ambient environment variables override an explicit credential's project.
 - **Must not:** do async discovery on a synchronous construction path.
 - **Must not:** add per-service discovery logic outside `google_cloud_firestore`.
+- **Must:** in `google_cloud_firestore`, rank project ID sources only in `FirestoreHttpClient.getProjectId()`; any other read must never contradict it. `toJSON()` reads `cachedProjectId ?? Settings.projectId`, which can be null before the first resolution when the ID comes from the credential or environment, but never a different project.
 - **Must:** in `google_cloud_firestore`, write `if (firestore._initializeIfNeeded() case final pending?) await pending;` before building a resource name outside `_firestoreClient.v1`. It returns null when the project is known, so such a request is still built synchronously, and every new async entry point needs a case in `test/project_id_discovery_test.dart`. `Firestore.projectId` throws until the ID is known, so a sync path that reads it fails on a fresh instance that relies on the gcloud CLI or the metadata server.
 
 # Related
@@ -95,5 +103,6 @@ The maintainers' stated reason: apps configured with a service account for one p
 [^stale-getter-doc]: The `projectId` getter's dartdoc
 [^admin-firestore-sync]: Admin Firestore's settings mapping
 [^firestore-resolve]: `FirestoreHttpClient.resolveProjectId()`
+[^firestore-sync-order]: `FirestoreHttpClient.getProjectId()`
 [^firestore-initialize]: `Firestore._initializeIfNeeded()`
 [^node-initialize]: Node's `initializeIfNeeded()`

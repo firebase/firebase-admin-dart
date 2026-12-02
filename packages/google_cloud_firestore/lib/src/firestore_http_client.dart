@@ -210,10 +210,20 @@ class FirestoreHttpClient {
   /// Synchronously resolves the project ID from settings, credentials,
   /// environment variables, or the credentials file, without any network I/O.
   ///
-  /// Checks (in order): [cachedProjectId], Zone env ([envSymbol]),
-  /// [Settings.environmentOverride], [Settings.projectId],
-  /// [Credential.serviceAccountCredentials], real environment variables, then
-  /// the credentials file at `GOOGLE_APPLICATION_CREDENTIALS`.
+  /// This is the single source of truth for which project ID wins. Checks (in
+  /// order): [cachedProjectId], [Settings.projectId],
+  /// [Credential.serviceAccountCredentials], then the environment, so a
+  /// resource name built before the first request uses the same project as
+  /// every later request. [Settings.projectId] wins as in Node's
+  /// `@google-cloud/firestore`; the credential outranking the environment
+  /// follows the Node Admin SDK's `getExplicitProjectId` instead, where Node
+  /// Firestore's google-auth-library checks the environment first.
+  ///
+  /// The environment is the zone env ([envSymbol]) if set, else
+  /// [Settings.environmentOverride] if set, else the real environment
+  /// variables followed by the credentials file at
+  /// `GOOGLE_APPLICATION_CREDENTIALS`. An injected environment replaces the
+  /// real one rather than layering on top of it.
   ///
   /// Returns `null` when only async strategies (gcloud CLI, metadata server)
   /// could succeed; those are handled by [resolveProjectId] and cached in
@@ -221,42 +231,28 @@ class FirestoreHttpClient {
   String? getProjectId() {
     if (_cachedProjectId != null) return _cachedProjectId;
 
-    final zoneEnv = Zone.current[envSymbol] as Map<String, String>?;
-    String? discovered;
+    final discovered =
+        _settings.projectId ??
+        credential.serviceAccountCredentials?.projectId ??
+        _projectIdFromEnvironment();
 
-    if (zoneEnv != null) {
-      for (final envKey in google_cloud.projectIdEnvironmentVariableOptions) {
-        final value = zoneEnv[envKey];
-        if (value != null && value.isNotEmpty) {
-          discovered = value;
-          break;
-        }
-      }
-    } else {
-      final envOverride = _settings.environmentOverride;
-      if (envOverride != null) {
-        for (final envKey in google_cloud.projectIdEnvironmentVariableOptions) {
-          final value = envOverride[envKey];
-          if (value != null && value.isNotEmpty) {
-            discovered = value;
-            break;
-          }
-        }
-      }
-    }
+    return discovered != null ? (_cachedProjectId = discovered) : null;
+  }
 
-    discovered ??=
-        _settings.projectId ?? credential.serviceAccountCredentials?.projectId;
-
-    if (discovered == null &&
-        zoneEnv == null &&
-        _settings.environmentOverride == null) {
-      discovered =
-          google_cloud.projectIdFromEnvironmentVariables() ??
+  String? _projectIdFromEnvironment() {
+    final injectedEnv =
+        Zone.current[envSymbol] as Map<String, String>? ??
+        _settings.environmentOverride;
+    if (injectedEnv == null) {
+      return google_cloud.projectIdFromEnvironmentVariables() ??
           google_cloud.projectIdFromCredentialsFile();
     }
 
-    return discovered != null ? (_cachedProjectId = discovered) : null;
+    for (final envKey in google_cloud.projectIdEnvironmentVariableOptions) {
+      final value = injectedEnv[envKey];
+      if (value != null && value.isNotEmpty) return value;
+    }
+    return null;
   }
 
   /// Gets the Firestore API host URL.

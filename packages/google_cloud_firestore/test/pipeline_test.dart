@@ -4181,12 +4181,14 @@ void main() {
       });
 
       test('rejects a query from the same database in another project', () {
+        final otherClient = MockFirestoreHttpClient();
+        when(() => otherClient.cachedProjectId).thenReturn('other-project');
         final other = Firestore.internal(
           settings: const Settings(
             projectId: 'other-project',
             databaseId: 'enterprise',
           ),
-          client: MockFirestoreHttpClient(),
+          client: otherClient,
         );
 
         // Same databaseId, different project: `(default)` in two projects is
