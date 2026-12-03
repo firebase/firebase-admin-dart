@@ -19,6 +19,9 @@ class AuthHttpClient {
 
   final FirebaseApp app;
 
+  /// Tenant ID for tenant-scoped requests, or `null` for root project requests.
+  String? get _tenantId => null;
+
   /// Gets the Auth API host URL based on emulator configuration.
   ///
   /// When [Environment.firebaseAuthEmulatorHost] is set, routes requests to
@@ -101,7 +104,14 @@ class AuthHttpClient {
         );
       }
 
-      final response = await api.accounts.sendOobCode(request);
+      final response = switch (_tenantId) {
+        final tenantId? => await api.projects.tenants.accounts_1.sendOobCode(
+          request,
+          projectId,
+          tenantId,
+        ),
+        null => await api.projects.accounts_1.sendOobCode(request, projectId),
+      };
 
       if (response.oobLink == null) {
         throw FirebaseAuthAdminException(
@@ -277,16 +287,132 @@ class AuthHttpClient {
     auth1.GoogleCloudIdentitytoolkitV1SetAccountInfoRequest request,
   ) {
     return v1((api, projectId) async {
-      // TODO should this use account/project/update or account/update?
-      // Or maybe both?
-      // ^ Depending on it, use tenantId... Or do we? The request seems to reject tenantID args
-      final response = await api.accounts.update(request);
+      final response = switch (_tenantId) {
+        final tenantId? => await api.projects.tenants.accounts_1.update(
+          request,
+          projectId,
+          tenantId,
+        ),
+        null => await api.projects.accounts_1.update(request, projectId),
+      };
 
       final localId = response.localId;
       if (localId == null) {
         throw FirebaseAuthAdminException(AuthClientErrorCode.userNotFound);
       }
       return response;
+    });
+  }
+
+  Future<auth1.GoogleCloudIdentitytoolkitV1GetAccountInfoResponse>
+  lookupAccounts(
+    auth1.GoogleCloudIdentitytoolkitV1GetAccountInfoRequest request,
+  ) {
+    return v1((api, projectId) {
+      return switch (_tenantId) {
+        final tenantId? => api.projects.tenants.accounts_1.lookup(
+          request,
+          projectId,
+          tenantId,
+        ),
+        null => api.projects.accounts_1.lookup(request, projectId),
+      };
+    });
+  }
+
+  Future<auth1.GoogleCloudIdentitytoolkitV1SignUpResponse> createAccount(
+    auth1.GoogleCloudIdentitytoolkitV1SignUpRequest request,
+  ) {
+    return v1((api, projectId) {
+      return switch (_tenantId) {
+        final tenantId? => api.projects.tenants.accounts(
+          request,
+          projectId,
+          tenantId,
+        ),
+        null => api.projects.accounts(request, projectId),
+      };
+    });
+  }
+
+  Future<auth1.GoogleCloudIdentitytoolkitV1DeleteAccountResponse> deleteAccount(
+    auth1.GoogleCloudIdentitytoolkitV1DeleteAccountRequest request,
+  ) {
+    return v1((api, projectId) {
+      return switch (_tenantId) {
+        final tenantId? => api.projects.tenants.accounts_1.delete(
+          request,
+          projectId,
+          tenantId,
+        ),
+        null => api.projects.accounts_1.delete(request, projectId),
+      };
+    });
+  }
+
+  Future<auth1.GoogleCloudIdentitytoolkitV1BatchDeleteAccountsResponse>
+  batchDeleteAccounts(
+    auth1.GoogleCloudIdentitytoolkitV1BatchDeleteAccountsRequest request,
+  ) {
+    return v1((api, projectId) {
+      return switch (_tenantId) {
+        final tenantId? => api.projects.tenants.accounts_1.batchDelete(
+          request,
+          projectId,
+          tenantId,
+        ),
+        null => api.projects.accounts_1.batchDelete(request, projectId),
+      };
+    });
+  }
+
+  Future<auth1.GoogleCloudIdentitytoolkitV1DownloadAccountResponse>
+  downloadAccount({int? maxResults, String? nextPageToken}) {
+    return v1((api, projectId) {
+      return switch (_tenantId) {
+        final tenantId? => api.projects.tenants.accounts_1.batchGet(
+          projectId,
+          tenantId,
+          maxResults: maxResults,
+          nextPageToken: nextPageToken,
+        ),
+        null => api.projects.accounts_1.batchGet(
+          projectId,
+          maxResults: maxResults,
+          nextPageToken: nextPageToken,
+        ),
+      };
+    });
+  }
+
+  Future<auth1.GoogleCloudIdentitytoolkitV1UploadAccountResponse> uploadAccount(
+    auth1.GoogleCloudIdentitytoolkitV1UploadAccountRequest request,
+  ) {
+    return v1((api, projectId) {
+      return switch (_tenantId) {
+        final tenantId? => api.projects.tenants.accounts_1.batchCreate(
+          request,
+          projectId,
+          tenantId,
+        ),
+        null => api.projects.accounts_1.batchCreate(request, projectId),
+      };
+    });
+  }
+
+  Future<auth1.GoogleCloudIdentitytoolkitV1CreateSessionCookieResponse>
+  createSessionCookie(
+    auth1.GoogleCloudIdentitytoolkitV1CreateSessionCookieRequest request,
+  ) {
+    return v1((api, projectId) {
+      return switch (_tenantId) {
+        final tenantId? => api.projects.tenants.createSessionCookie(
+          request,
+          projectId,
+          tenantId,
+        ),
+        null => api.projects.createSessionCookie(request, projectId),
+      };
     });
   }
 
@@ -482,6 +608,9 @@ class _TenantAwareAuthHttpClient extends AuthHttpClient {
   }
 
   final String tenantId;
+
+  @override
+  String get _tenantId => tenantId;
 
   @override
   String buildParent(String projectId) =>
