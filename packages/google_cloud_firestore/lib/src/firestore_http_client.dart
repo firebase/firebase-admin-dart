@@ -222,8 +222,8 @@ class FirestoreHttpClient {
   /// The environment is the zone env ([envSymbol]) if set, else
   /// [Settings.environmentOverride] if set, else the real environment
   /// variables followed by the credentials file at
-  /// `GOOGLE_APPLICATION_CREDENTIALS`. An injected environment replaces the
-  /// real one rather than layering on top of it.
+  /// `GOOGLE_APPLICATION_CREDENTIALS`. In this synchronous lookup, an injected
+  /// environment replaces the real one rather than layering on top of it.
   ///
   /// Returns `null` when only async strategies (gcloud CLI, metadata server)
   /// could succeed; those are handled by [resolveProjectId] and cached in

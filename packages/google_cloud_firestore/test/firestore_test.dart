@@ -132,29 +132,32 @@ void main() {
         projectId: 'sa-project',
       );
 
-      test('Settings.projectId outranks Settings.environmentOverride', () {
-        const settings = Settings(
-          projectId: 'settings-project',
-          environmentOverride: {'GOOGLE_CLOUD_PROJECT': 'env-project'},
-        );
-        final client = FirestoreHttpClient(
-          credential: Credential.fromApplicationDefaultCredentials(),
-          settings: settings,
-        );
-        final firestore = Firestore.internal(
-          settings: settings,
-          client: client,
-        );
+      test(
+        'Settings.projectId outranks Settings.environmentOverride',
+        () async {
+          const settings = Settings(
+            projectId: 'settings-project',
+            environmentOverride: {'GOOGLE_CLOUD_PROJECT': 'env-project'},
+          );
+          final client = FirestoreHttpClient(
+            credential: Credential.fromApplicationDefaultCredentials(),
+            settings: settings,
+            computeProjectId: () =>
+                fail('async discovery must not run with a known project'),
+          );
+          final firestore = Firestore.internal(
+            settings: settings,
+            client: client,
+          );
 
-        expect(firestore.projectId, 'settings-project');
-
-        // A request resolves and caches the ID through the same client; the
-        // instance must keep its project afterwards.
-        expect(client.getProjectId(), 'settings-project');
-        expect(client.cachedProjectId, 'settings-project');
-        expect(firestore.projectId, 'settings-project');
-        expect(firestore.toJSON(), {'projectId': 'settings-project'});
-      });
+          // A request resolves and caches the ID through the client first; the
+          // instance must report the same project afterwards.
+          expect(await client.resolveProjectId(), 'settings-project');
+          expect(client.cachedProjectId, 'settings-project');
+          expect(firestore.projectId, 'settings-project');
+          expect(firestore.toJSON(), {'projectId': 'settings-project'});
+        },
+      );
 
       test('Settings.projectId outranks the zone environment', () {
         runZoned(
