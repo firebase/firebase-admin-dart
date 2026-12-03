@@ -1,4 +1,4 @@
-## Unreleased
+## 0.6.0
 
 - Fixed a failed first read in `runTransaction()` also being reported to the zone as an uncaught async error, once per attempt, alongside the error the caller receives. A transient error that the transaction recovered from on retry could still crash an isolate that treats uncaught errors as fatal. Applies to `get`, `getAll`, `getQuery`, `getAggregateQuery` and `executePipeline` in read-write and read-only transactions.
 - Fixed `Transaction.getAll()` with an empty list failing a read-write transaction with `aborted: Transaction max attempts exceeded` after retrying. It now throws an `ArgumentError` straight away, like `Firestore.getAll()` and the Node Admin SDK.
