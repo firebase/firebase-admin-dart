@@ -285,6 +285,29 @@ void main() {
       expect(encoded, contains('$_documents/u/2'));
     });
 
+    test('cursor equality does not need the project ID', () {
+      Query<DocumentData> startAt(List<Object?> values) =>
+          firestore.collection('col').orderBy('a').startAt(values);
+
+      expect(startAt([firestore.doc('col/a')]), isNot(startAt(['col/a'])));
+      expect(startAt([firestore.doc('col/a')]), isNot(startAt([null])));
+      expect(
+        startAt([
+          {'r': firestore.doc('col/a')},
+        ]),
+        isNot(
+          startAt([
+            {'r': 1},
+          ]),
+        ),
+      );
+      expect({
+        startAt([firestore.doc('col/a')]),
+        startAt(['col/a']),
+      }, hasLength(2));
+      expect(resolved, isNull);
+    });
+
     test('Query cursors encode reference values lazily', () async {
       firestore_v1.RunQueryRequest? sent;
       stubApi<Stream<firestore_v1.RunQueryResponse>>(

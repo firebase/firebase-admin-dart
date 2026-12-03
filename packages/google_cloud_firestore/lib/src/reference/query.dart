@@ -103,9 +103,7 @@ interface class Query<T> {
     final cursorValues = <Object?>[];
 
     for (var i = 0; i < effectiveFieldValues.length; ++i) {
-      // Copied so that changes the caller makes after this call don't reach
-      // the query, as when values were encoded here.
-      final fieldValue = _copyCursorValue(effectiveFieldValues[i]);
+      final fieldValue = effectiveFieldValues[i];
 
       if (fieldOrders[i].fieldPath == FieldPath.documentId &&
           fieldValue is! DocumentReference) {
@@ -116,7 +114,9 @@ interface class Query<T> {
       }
 
       _validateQueryValue('$i', fieldValue);
-      cursorValues.add(fieldValue);
+      // Copied after validation, which rejects cycles, so that changes the
+      // caller makes after this call don't reach the query.
+      cursorValues.add(_copyCursorValue(fieldValue));
     }
 
     return _QueryCursor(
@@ -634,17 +634,17 @@ interface class Query<T> {
       return _FieldOrder(fieldPath: order.fieldPath, direction: dir)._toProto();
     }).toList();
 
-    // Swap the cursors to match the now-flipped query ordering.
-    final reversedStartAt = _queryOptions.endAt != null
-        ? _toCursor(
-            _queryOptions.endAt!.withBefore(!_queryOptions.endAt!.before),
-          )
-        : null;
-    final reversedEndAt = _queryOptions.startAt != null
-        ? _toCursor(
-            _queryOptions.startAt!.withBefore(!_queryOptions.startAt!.before),
-          )
-        : null;
+    // Swap the cursors to match the now-flipped query ordering, reusing the
+    // values _toStructuredQuery already encoded.
+    firestore_v1.Cursor? flipped(firestore_v1.Cursor? cursor) {
+      if (cursor == null) return null;
+      return cursor.before
+          ? firestore_v1.Cursor(values: cursor.values)
+          : firestore_v1.Cursor(before: true, values: cursor.values);
+    }
+
+    final reversedStartAt = flipped(structuredQuery.endAt);
+    final reversedEndAt = flipped(structuredQuery.startAt);
 
     return firestore_v1.StructuredQuery(
       select: structuredQuery.select,

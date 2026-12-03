@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import 'dart:typed_data';
+
 // `greaterThan` and `lessThan` are Pipeline expression helpers here, but this
 // suite wants the `matcher` versions.
 import 'package:google_cloud_firestore/google_cloud_firestore.dart'
@@ -189,6 +191,23 @@ void main() {
         snapshot.docChanges.map((c) => (c.doc.id, c.oldIndex, c.newIndex)),
         [('d3', -1, 0), ('d4', -1, 1)],
       );
+    });
+
+    test('get() swaps and flips the cursors', () async {
+      await firestore
+          .collection('col')
+          .orderBy('n')
+          .startAfter([1])
+          .endAt([9])
+          .limitToLast(2)
+          .get();
+
+      final query = requests.single.structuredQuery!;
+      expect(query.startAt!.before, isTrue);
+      expect(query.startAt!.values.single.integerValue, 9);
+      // startAfter() excludes the value, so the flipped endAt is a before bound.
+      expect(query.endAt!.before, isTrue);
+      expect(query.endAt!.values.single.integerValue, 1);
     });
 
     test('get() keeps limit() results in backend order', () async {
@@ -534,6 +553,45 @@ void main() {
             'map': {'a': 1},
           },
         ]),
+      );
+    });
+
+    test('compares bytes by content', () {
+      final bytes = Uint8List.fromList([1, 2]);
+      expect(startAt([bytes]), startAt([bytes]));
+      expect(
+        startAt([bytes]),
+        startAt([
+          Uint8List.fromList([1, 2]),
+        ]),
+      );
+      expect(
+        startAt([bytes]),
+        isNot(
+          startAt([
+            Uint8List.fromList([1, 3]),
+          ]),
+        ),
+      );
+    });
+
+    test('hashes equal cursors alike and spreads different ones', () {
+      expect(
+        startAt([firestore.doc('col/a')]).hashCode,
+        startAt([firestore.doc('col/a')]).hashCode,
+      );
+      expect(startAt(['x']).hashCode, isNot(startAt(['y']).hashCode));
+    });
+
+    test('rejects cyclic values and non-String map keys eagerly', () {
+      final cyclic = <Object?>[];
+      cyclic.add(cyclic);
+      expect(() => startAt([cyclic]), throwsA(isA<ArgumentError>()));
+      expect(
+        () => startAt([
+          {1: 'x'},
+        ]),
+        throwsA(isA<ArgumentError>()),
       );
     });
 

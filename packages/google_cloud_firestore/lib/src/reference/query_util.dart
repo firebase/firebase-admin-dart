@@ -34,7 +34,9 @@ bool _valueEqual(firestore_v1.Value a, firestore_v1.Value b) {
     case firestore_v1.Value(:final booleanValue?):
       return booleanValue == b.booleanValue;
     case firestore_v1.Value(:final bytesValue?):
-      return bytesValue == b.bytesValue;
+      final bBytes = b.bytesValue;
+      return bBytes != null &&
+          const ListEquality<int>().equals(bytesValue, bBytes);
     case firestore_v1.Value(:final doubleValue?):
       return doubleValue == b.doubleValue;
     case firestore_v1.Value(:final geoPointValue?):

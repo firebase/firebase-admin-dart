@@ -29,15 +29,14 @@ class _QueryCursor {
 
   final bool before;
   final List<Object?> values;
+
+  /// Encodes [values], and compares them in [==] as they would encode.
   final Serializer serializer;
 
   /// The values as sent to the backend. Needs the project ID for references.
   List<firestore_v1.Value> encodeValues() => [
     for (final value in values) _encodeCursorValue(value, serializer),
   ];
-
-  _QueryCursor withBefore(bool before) =>
-      _QueryCursor(before: before, values: values, serializer: serializer);
 
   @override
   bool operator ==(Object other) {
@@ -51,20 +50,31 @@ class _QueryCursor {
         );
   }
 
-  // Values compare by their encoded form (an int never equals a double), so
-  // only what equality cannot disagree with goes into the hash.
   @override
-  int get hashCode => Object.hash(before, values.length);
+  int get hashCode =>
+      Object.hash(before, Object.hashAll(values.map(_cursorValueHash)));
 }
 
-/// A deep, unmodifiable copy of the lists, maps and bytes in [value].
+/// A deep, unmodifiable copy of the lists, maps and bytes in a validated
+/// cursor [value], so that later changes by the caller don't reach the query.
+///
+/// Throws an [ArgumentError] for a map key that is not a [String], which the
+/// encoder would reject when the query runs.
 Object? _copyCursorValue(Object? value) {
   return switch (value) {
     Uint8List() => Uint8List.fromList(value),
     List() => List<Object?>.unmodifiable(value.map(_copyCursorValue)),
-    Map() => Map<Object?, Object?>.unmodifiable({
+    Map() => Map<String, Object?>.unmodifiable({
       for (final MapEntry(:key, :value) in value.entries)
-        key: _copyCursorValue(value),
+        (key is String
+            ? key
+            : throw ArgumentError.value(
+                key,
+                'key',
+                'Cursor map keys must be strings.',
+              )): _copyCursorValue(
+          value,
+        ),
     }),
     _ => value,
   };
@@ -74,18 +84,24 @@ firestore_v1.Value _encodeCursorValue(Object? value, Serializer serializer) {
   return value is firestore_v1.Value ? value : serializer.encodeValue(value)!;
 }
 
+/// Whether [value] can be encoded now: every [DocumentReference] in it belongs
+/// to a [Firestore] whose project ID is known.
+bool _canEncodeCursorValue(Object? value) {
+  return switch (value) {
+    DocumentReference() => value.firestore._knownProjectId != null,
+    Uint8List() => true,
+    List() => value.every(_canEncodeCursorValue),
+    Map() => value.values.every(_canEncodeCursorValue),
+    _ => true,
+  };
+}
+
 /// Whether two cursor values encode to the same [firestore_v1.Value].
 ///
-/// References compare by path and database without encoding them, so the
-/// comparison works before the project ID is discovered.
+/// Never throws: before the project ID is known, a reference equals only a
+/// reference to the same path from the same [Firestore], and nothing else.
 bool _cursorValueEqual(Object? a, Object? b, Serializer serializer) {
   switch ((a, b)) {
-    case (
-      final DocumentReference<Object?> a,
-      final DocumentReference<Object?> b,
-    ):
-      return a._path == b._path &&
-          a.firestore.databaseId == b.firestore.databaseId;
     case (final List<Object?> a, final List<Object?> b)
         when a is! Uint8List && b is! Uint8List:
       if (a.length != b.length) return false;
@@ -100,11 +116,35 @@ bool _cursorValueEqual(Object? a, Object? b, Serializer serializer) {
         if (!_cursorValueEqual(value, b[key], serializer)) return false;
       }
       return true;
+    case (
+          final DocumentReference<Object?> a,
+          final DocumentReference<Object?> b,
+        )
+        when !_canEncodeCursorValue(a) || !_canEncodeCursorValue(b):
+      return identical(a.firestore, b.firestore) && a._path == b._path;
   }
+  if (!_canEncodeCursorValue(a) || !_canEncodeCursorValue(b)) return false;
   return _valueEqual(
     _encodeCursorValue(a, serializer),
     _encodeCursorValue(b, serializer),
   );
+}
+
+/// A hash consistent with [_cursorValueEqual], for raw and encoded values.
+///
+/// Covers the common scalars and document IDs; other values hash alike.
+int _cursorValueHash(Object? value) {
+  return switch (value) {
+    String() || bool() || int() => value.hashCode,
+    BigInt() => value.toInt().hashCode,
+    DocumentReference() => value.id.hashCode,
+    firestore_v1.Value(:final stringValue?) => stringValue.hashCode,
+    firestore_v1.Value(:final booleanValue?) => booleanValue.hashCode,
+    firestore_v1.Value(:final integerValue?) => integerValue.hashCode,
+    firestore_v1.Value(:final referenceValue?) =>
+      referenceValue.split('/').last.hashCode,
+    _ => 0,
+  };
 }
 
 @immutable
