@@ -386,11 +386,13 @@ class Firestore {
   /// the ID is known, and only the async strategies (gcloud CLI, metadata
   /// server) can find it on a fresh instance with no configured ID.
   ///
-  /// Call it only when [_knownProjectId] is null, so a request whose project
-  /// is already known is still built synchronously, before the caller's next
-  /// statement can change the data it reads.
-  Future<void> _initializeIfNeeded() async {
-    await _firestoreClient.resolveProjectId();
+  /// Returns null when the ID is already known, so callers write
+  /// `if (firestore._initializeIfNeeded() case final pending?) await pending;`
+  /// and a request whose project is known is still built synchronously,
+  /// before the caller's next statement can change the data it reads.
+  Future<void>? _initializeIfNeeded() {
+    if (_knownProjectId != null) return null;
+    return _firestoreClient.resolveProjectId();
   }
 
   /// Returns the Database ID for this Firestore instance.

@@ -24,12 +24,15 @@ class _BatchGetResponse<T> {
 class _DocumentReader<T> {
   _DocumentReader({
     required this.firestore,
-    required this.documents,
+    required List<DocumentReference<T>> documents,
     required this.fieldMask,
     this.transactionId,
     this.readTime,
     this.transactionOptions,
-  }) : assert(
+  }) : // A copy: the request is built after an await, by which point the
+       // caller may have changed its list.
+       documents = [...documents],
+       assert(
          [transactionId, readTime, transactionOptions].nonNulls.length <= 1,
          'Only transactionId or readTime or transactionOptions must be provided. transactionId = $transactionId, readTime = $readTime, transactionOptions = $transactionOptions',
        ),
@@ -57,8 +60,8 @@ class _DocumentReader<T> {
   }
 
   Future<_BatchGetResponse<T>> _get() async {
-    if (firestore._knownProjectId == null) {
-      await firestore._initializeIfNeeded();
+    if (firestore._initializeIfNeeded() case final pending?) {
+      await pending;
     }
     await _fetchDocuments();
 

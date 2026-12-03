@@ -326,6 +326,135 @@ void main() {
 
       expect(sent!.writes.single.delete, '$_documents/col/doc');
     });
+
+    test('getAll() reads the list as it was when called', () async {
+      final discovery = Completer<String>();
+      when(
+        () => client.resolveProjectId(),
+      ).thenAnswer((_) => discovery.future.then((id) => resolved = id));
+      firestore_v1.BatchGetDocumentsRequest? sent;
+      stubApi<Stream<firestore_v1.BatchGetDocumentsResponse>>(
+        FakeFirestore(
+          batchGetDocuments: (request) {
+            sent = request;
+            return Stream.fromIterable([
+              for (final name in request.documents)
+                firestore_v1.BatchGetDocumentsResponse(
+                  missing: name,
+                  readTime: protobuf_v1.Timestamp(seconds: 1),
+                ),
+            ]);
+          },
+        ),
+      );
+
+      final refs = [firestore.doc('col/a'), firestore.doc('col/b')];
+      final results = firestore.getAll(refs);
+      refs
+        ..clear()
+        ..add(firestore.doc('col/other'));
+      discovery.complete(_projectId);
+
+      expect((await results).map((s) => s.id), ['a', 'b']);
+      expect(sent!.documents, ['$_documents/col/a', '$_documents/col/b']);
+    });
+
+    // These build their requests inside `_firestoreClient.v1`, after the
+    // client has resolved the project ID, so they need no guard of their own.
+    test('Query.explain() works before discovery', () async {
+      firestore_v1.RunQueryRequest? sent;
+      stubApi<Stream<firestore_v1.RunQueryResponse>>(
+        FakeFirestore(
+          runQuery: (request) {
+            sent = request;
+            return Stream.value(
+              firestore_v1.RunQueryResponse(
+                explainMetrics: firestore_v1.ExplainMetrics(
+                  planSummary: firestore_v1.PlanSummary(),
+                ),
+              ),
+            );
+          },
+        ),
+      );
+
+      await firestore.collection('col').explain();
+
+      expect(sent!.parent, _documents);
+    });
+
+    test('VectorQuery.get() works before discovery', () async {
+      firestore_v1.RunQueryRequest? sent;
+      stubApi<Stream<firestore_v1.RunQueryResponse>>(
+        FakeFirestore(
+          runQuery: (request) {
+            sent = request;
+            return Stream.value(
+              firestore_v1.RunQueryResponse(
+                readTime: protobuf_v1.Timestamp(seconds: 1),
+              ),
+            );
+          },
+        ),
+      );
+
+      await firestore
+          .collection('col')
+          .findNearest(
+            vectorField: 'embedding',
+            queryVector: <double>[1, 2],
+            limit: 1,
+            distanceMeasure: DistanceMeasure.euclidean,
+          )
+          .get();
+
+      expect(sent!.parent, _documents);
+    });
+
+    test('Firestore.listCollections() works before discovery', () async {
+      firestore_v1.ListCollectionIdsRequest? sent;
+      stubApi<firestore_v1.ListCollectionIdsResponse>(
+        FakeFirestore(
+          listCollectionIds: (request) async {
+            sent = request;
+            return firestore_v1.ListCollectionIdsResponse(
+              collectionIds: ['col'],
+            );
+          },
+        ),
+      );
+
+      final collections = await firestore.listCollections();
+
+      expect(collections.single.id, 'col');
+      expect(sent!.parent, _documents);
+    });
+
+    test('BulkWriter works before discovery', () async {
+      firestore_v1.BatchWriteRequest? sent;
+      stubApi<firestore_v1.BatchWriteResponse>(
+        FakeFirestore(
+          batchWrite: (request) async {
+            sent = request;
+            return firestore_v1.BatchWriteResponse(
+              writeResults: [
+                firestore_v1.WriteResult(
+                  updateTime: protobuf_v1.Timestamp(seconds: 1),
+                ),
+              ],
+            );
+          },
+        ),
+      );
+
+      final writer = firestore.bulkWriter();
+      final write = writer.delete(firestore.doc('col/doc'));
+      await writer.close();
+      await write;
+
+      expect(sent!.database, _database);
+      expect(sent!.writes.single.delete, '$_documents/col/doc');
+    });
   });
 
   group('project ID already known', () {

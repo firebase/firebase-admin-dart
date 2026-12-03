@@ -42,7 +42,7 @@ sources:
     title: Firestore's own resolver, which shares one async discovery
   - id: firestore-initialize
     resource: ../../../packages/google_cloud_firestore/lib/src/firestore.dart
-    symbol: Future<void> _initializeIfNeeded()
+    symbol: Future<void>? _initializeIfNeeded()
     title: Firestore resolves the project ID before building resource names
   - id: node-initialize
     resource: https://github.com/googleapis/google-cloud-node/blob/main/handwritten/firestore/dev/src/index.ts
@@ -81,7 +81,7 @@ The maintainers' stated reason: apps configured with a service account for one p
 - **Must not:** let ambient environment variables override an explicit credential's project.
 - **Must not:** do async discovery on a synchronous construction path.
 - **Must not:** add per-service discovery logic outside `google_cloud_firestore`.
-- **Must:** in `google_cloud_firestore`, await `_initializeIfNeeded()` before building a resource name outside `_firestoreClient.v1`, and only when `_knownProjectId` is null, so a request with a known project is still built synchronously. `Firestore.projectId` throws until the ID is known, so a sync path that reads it fails on a fresh instance that relies on the gcloud CLI or the metadata server.
+- **Must:** in `google_cloud_firestore`, write `if (firestore._initializeIfNeeded() case final pending?) await pending;` before building a resource name outside `_firestoreClient.v1`. It returns null when the project is known, so such a request is still built synchronously, and every new async entry point needs a case in `test/project_id_discovery_test.dart`. `Firestore.projectId` throws until the ID is known, so a sync path that reads it fails on a fresh instance that relies on the gcloud CLI or the metadata server.
 
 # Related
 

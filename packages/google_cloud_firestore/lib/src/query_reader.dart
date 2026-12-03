@@ -53,8 +53,8 @@ class _QueryReader<T> {
   /// Returns a [_QueryReaderResponse] containing both the query results and
   /// the transaction ID (if one was started or provided).
   Future<_QueryReaderResponse<T>> _get() async {
-    if (query.firestore._knownProjectId == null) {
-      await query.firestore._initializeIfNeeded();
+    if (query.firestore._initializeIfNeeded() case final pending?) {
+      await pending;
     }
     final request = query._toProto(
       parent: query._buildProtoParentPath(),

@@ -51,8 +51,8 @@ class AggregateQuery {
     ExplainOptions? options,
   ]) async {
     final firestore = query.firestore;
-    if (firestore._knownProjectId == null) {
-      await firestore._initializeIfNeeded();
+    if (firestore._initializeIfNeeded() case final pending?) {
+      await pending;
     }
 
     final aggregationQuery = _toProto(
@@ -126,8 +126,8 @@ class AggregateQuery {
   /// ```
   Future<AggregateQuerySnapshot> get() async {
     final firestore = query.firestore;
-    if (firestore._knownProjectId == null) {
-      await firestore._initializeIfNeeded();
+    if (firestore._initializeIfNeeded() case final pending?) {
+      await pending;
     }
 
     final request = _toProto(

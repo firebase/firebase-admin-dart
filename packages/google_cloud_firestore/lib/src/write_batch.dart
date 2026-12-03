@@ -119,8 +119,8 @@ class WriteBatch {
     // discovered can't change what this commit sends.
     final operations = [..._operations];
 
-    if (firestore._knownProjectId == null) {
-      await firestore._initializeIfNeeded();
+    if (firestore._initializeIfNeeded() case final pending?) {
+      await pending;
     }
 
     final request = firestore_v1.CommitRequest(
