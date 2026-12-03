@@ -40,6 +40,7 @@ part 'auth/auth_config_tenant.dart';
 part 'auth/auth_exception.dart';
 part 'auth/auth_http_client.dart';
 part 'auth/auth_request_handler.dart';
+part 'auth/auth_retry_client.dart';
 part 'auth/base_auth.dart';
 part 'auth/identifier.dart';
 part 'auth/project_config.dart';
