@@ -761,12 +761,15 @@ class BulkWriter {
   ) {
     // A backoff duration greater than 0 implies that this batch is a retry.
     // Retried writes are sent with a batch size of 10 in order to guarantee
-    // that the batch is under the 10MiB limit.
+    // that the batch is under the 10MiB limit. The size never exceeds
+    // `_maxBatchSize`, which is capped at the initial rate, so a retried batch
+    // always fits within the rate limiter's capacity.
     if (op.backoffDuration > 0) {
-      if (_bulkCommitBatch.pendingOps.length >= _kRetryMaxBatchSize) {
+      final retryBatchSize = math.min(_maxBatchSize, _kRetryMaxBatchSize);
+      if (_bulkCommitBatch.pendingOps.length >= retryBatchSize) {
         _scheduleCurrentBatch();
       }
-      _bulkCommitBatch.setMaxBatchSize(_kRetryMaxBatchSize);
+      _bulkCommitBatch.setMaxBatchSize(retryBatchSize);
     }
 
     // If the current batch already contains this document, send it first
@@ -850,16 +853,14 @@ class BulkWriter {
         batch.pendingOps.length,
       );
 
-      if (delayMs > 0) {
-        // Schedule another attempt after the delay
-        unawaited(
-          Future<void>.delayed(
-            Duration(milliseconds: delayMs),
-          ).then((_) => _sendBatch(batch, flush)),
-        );
-      }
-      // Note: If delayMs is -1, the request can never be fulfilled with current
-      // capacity. This shouldn't happen in practice since batch sizes are limited.
+      // Always schedule another attempt, as Node does. Dropping the batch here
+      // would leave its writes, and close(), pending forever. The batch size
+      // is capped at the initial rate, so -1 is not expected.
+      unawaited(
+        Future<void>.delayed(
+          Duration(milliseconds: math.max(delayMs, 0)),
+        ).then((_) => _sendBatch(batch, flush)),
+      );
     }
   }
 
