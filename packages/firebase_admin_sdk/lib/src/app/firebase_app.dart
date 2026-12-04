@@ -23,7 +23,18 @@ class FirebaseApp {
     required this.options,
     required this.name,
     required this.wasInitializedFromEnv,
-  });
+  }) : _computeProjectId = google_cloud.computeProjectId;
+
+  /// Creates an app whose async project ID discovery is replaced by
+  /// [computeProjectId], so tests don't shell out to gcloud.
+  @internal
+  @visibleForTesting
+  FirebaseApp.withProjectIdDiscovery({
+    required this.options,
+    required this.name,
+    required this.wasInitializedFromEnv,
+    required Future<String> Function() computeProjectId,
+  }) : _computeProjectId = computeProjectId;
 
   static final _defaultAppRegistry = AppRegistry.getDefault();
 
@@ -156,16 +167,63 @@ class FirebaseApp {
         : _createDefaultClient();
   }
 
+  /// The async discovery strategies (gcloud CLI, metadata server).
+  final Future<String> Function() _computeProjectId;
+
+  /// The project ID found by async discovery, reused by later calls.
+  String? _discoveredProjectId;
+
+  /// The in-flight async discovery, shared by concurrent callers. It never
+  /// completes with an error: a failure is carried as a value, so callers in
+  /// other error zones still receive it instead of hanging.
+  Future<(String?, Object?, StackTrace?)>? _pendingProjectId;
+
+  /// Resolves the project ID, falling back to async discovery through the
+  /// gcloud CLI or the GCE metadata server when [resolveProjectIdSync] returns
+  /// null.
+  ///
+  /// The synchronous sources are read on every call, so they always win. Only
+  /// the discovered project ID is cached, per app: concurrent callers share one
+  /// discovery, and a failed discovery is not cached, so the next call tries
+  /// again. A call that passes [environment] neither reads nor fills the
+  /// cache. A [projectIdOverride] always resolves synchronously.
+  ///
+  /// Once the app has been closed, a project ID that is already known is still
+  /// returned, but a call that would start a discovery throws a
+  /// `FirebaseAppException` with code `app/app-deleted` instead.
   @internal
   Future<String> getProjectId({
     String? projectIdOverride,
     Map<String, String>? environment,
-  }) async =>
-      resolveProjectIdSync(
-        projectIdOverride: projectIdOverride,
-        environment: environment,
-      ) ??
-      await google_cloud.computeProjectId();
+  }) async {
+    final known = resolveProjectIdSync(
+      projectIdOverride: projectIdOverride,
+      environment: environment,
+    );
+    if (known != null) return known;
+
+    if (environment != null) {
+      _checkDestroyed();
+      return _computeProjectId();
+    }
+
+    final discovered = _discoveredProjectId;
+    if (discovered != null) return discovered;
+
+    _checkDestroyed();
+    final pending = _pendingProjectId ??= Future.sync(_computeProjectId).then(
+      (projectId) => (_discoveredProjectId = projectId, null, null),
+      onError: (Object error, StackTrace stackTrace) =>
+          (null, error, stackTrace),
+    );
+    try {
+      final (projectId, error, stackTrace) = await pending;
+      if (error != null) Error.throwWithStackTrace(error, stackTrace!);
+      return projectId!;
+    } finally {
+      if (identical(_pendingProjectId, pending)) _pendingProjectId = null;
+    }
+  }
 
   /// Resolves the project ID without performing any asynchronous work.
   ///

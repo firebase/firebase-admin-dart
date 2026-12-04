@@ -481,6 +481,252 @@ void main() {
       });
     });
 
+    group('getProjectId discovery cache', () {
+      // An empty zone environment hides the process environment, so only the
+      // injected discovery can supply the project ID.
+      Future<T> withoutSyncSources<T>(Future<T> Function() body) =>
+          runZoned(body, zoneValues: {envSymbol: <String, String>{}});
+
+      late int lookups;
+      late Future<String> Function() discover;
+
+      FirebaseApp createApp() {
+        final app = FirebaseApp.withProjectIdDiscovery(
+          options: const AppOptions(),
+          name: 'project-id-cache-${DateTime.now().microsecondsSinceEpoch}',
+          wasInitializedFromEnv: false,
+          computeProjectId: () {
+            lookups++;
+            return discover();
+          },
+        );
+        addTearDown(() async {
+          if (!app.isDeleted) await app.close();
+        });
+        return app;
+      }
+
+      setUp(() {
+        lookups = 0;
+        discover = () async => 'discovered-project';
+      });
+
+      test('caches the discovered project ID', () async {
+        final app = createApp();
+
+        await withoutSyncSources(() async {
+          expect(await app.getProjectId(), 'discovered-project');
+          expect(await app.getProjectId(), 'discovered-project');
+          expect(await app.getProjectId(), 'discovered-project');
+        });
+
+        expect(lookups, 1);
+      });
+
+      test('shares one lookup between concurrent callers', () async {
+        final app = createApp();
+        final completer = Completer<String>();
+        discover = () => completer.future;
+
+        await withoutSyncSources(() async {
+          final results = Future.wait(
+            List.generate(5, (_) => app.getProjectId()),
+          );
+          completer.complete('discovered-project');
+          expect(await results, everyElement('discovered-project'));
+        });
+
+        expect(lookups, 1);
+      });
+
+      test('does not cache a failed lookup', () async {
+        final app = createApp();
+        discover = () async => throw StateError('no project');
+
+        await withoutSyncSources(() async {
+          await expectLater(app.getProjectId(), throwsStateError);
+          await expectLater(app.getProjectId(), throwsStateError);
+          expect(lookups, 2);
+
+          discover = () async => 'discovered-project';
+          expect(await app.getProjectId(), 'discovered-project');
+          expect(await app.getProjectId(), 'discovered-project');
+        });
+
+        expect(lookups, 3);
+      });
+
+      test(
+        'delivers a failed shared lookup to callers in other error zones',
+        () async {
+          final app = createApp();
+          // Created on first use, so the lookup belongs to the first caller's
+          // error zone, as a real discovery would.
+          late Completer<String> completer;
+          discover = () => (completer = Completer<String>()).future;
+          final uncaught = <Object>[];
+
+          Future<Object?> callInOwnZone() {
+            final result = Completer<Object?>();
+            runZonedGuarded(
+              () => withoutSyncSources(
+                app.getProjectId,
+              ).then(result.complete, onError: result.complete),
+              (error, _) => uncaught.add(error),
+            );
+            return result.future;
+          }
+
+          final first = callInOwnZone();
+          final second = callInOwnZone();
+          completer.completeError(StateError('no project'));
+
+          expect(
+            await Future.wait([
+              first,
+              second,
+            ]).timeout(const Duration(seconds: 5)),
+            everyElement(isStateError),
+          );
+          expect(uncaught, isEmpty);
+          expect(lookups, 1);
+        },
+      );
+
+      test('lets synchronous sources win over the cached value', () async {
+        final app = createApp();
+
+        await withoutSyncSources(() async {
+          expect(await app.getProjectId(), 'discovered-project');
+        });
+
+        await runZoned(
+          zoneValues: {
+            envSymbol: {'GOOGLE_CLOUD_PROJECT': 'zone-project'},
+          },
+          () async => expect(await app.getProjectId(), 'zone-project'),
+        );
+        expect(
+          await app.getProjectId(projectIdOverride: 'override-project'),
+          'override-project',
+        );
+        expect(
+          await app.getProjectId(
+            environment: {'GCLOUD_PROJECT': 'env-project'},
+          ),
+          'env-project',
+        );
+        expect(lookups, 1);
+      });
+
+      test('bypasses the cache when an environment is passed', () async {
+        final app = createApp();
+
+        await withoutSyncSources(() async {
+          expect(await app.getProjectId(), 'discovered-project');
+          discover = () async => 'other-project';
+          expect(
+            await app.getProjectId(environment: <String, String>{}),
+            'other-project',
+          );
+          expect(await app.getProjectId(), 'discovered-project');
+        });
+
+        expect(lookups, 2);
+      });
+
+      test('does not start a lookup once the app is closed', () async {
+        final app = createApp();
+        await app.close();
+
+        await withoutSyncSources(() async {
+          await expectLater(
+            app.getProjectId(),
+            throwsA(
+              isA<FirebaseAppException>().having(
+                (e) => e.code,
+                'code',
+                'app/app-deleted',
+              ),
+            ),
+          );
+        });
+
+        expect(lookups, 0);
+      });
+
+      test(
+        'still returns a cached project ID once the app is closed',
+        () async {
+          final app = createApp();
+
+          await withoutSyncSources(() async {
+            expect(await app.getProjectId(), 'discovered-project');
+            await app.close();
+            expect(await app.getProjectId(), 'discovered-project');
+          });
+
+          expect(lookups, 1);
+        },
+      );
+
+      test('retries after a shared lookup fails', () async {
+        final app = createApp();
+        final completer = Completer<String>();
+        discover = () => completer.future;
+
+        await withoutSyncSources(() async {
+          final failed = Future.wait([
+            app.getProjectId().then<Object>(
+              (id) => id,
+              onError: (Object e) => e,
+            ),
+            app.getProjectId().then<Object>(
+              (id) => id,
+              onError: (Object e) => e,
+            ),
+          ]);
+          completer.completeError(StateError('no project'));
+          expect(await failed, everyElement(isStateError));
+
+          discover = () async => 'discovered-project';
+          expect(await app.getProjectId(), 'discovered-project');
+        });
+
+        expect(lookups, 2);
+      });
+
+      test('retries after the lookup throws synchronously', () async {
+        final app = createApp();
+        discover = () => throw StateError('no project');
+
+        await withoutSyncSources(() async {
+          await expectLater(app.getProjectId(), throwsStateError);
+
+          discover = () async => 'discovered-project';
+          expect(await app.getProjectId(), 'discovered-project');
+        });
+
+        expect(lookups, 2);
+      });
+
+      test('keeps a separate cache for each app', () async {
+        final first = createApp();
+        final second = createApp();
+        var next = 0;
+        discover = () async => 'project-${next++}';
+
+        await withoutSyncSources(() async {
+          expect(await first.getProjectId(), 'project-0');
+          expect(await second.getProjectId(), 'project-1');
+          expect(await first.getProjectId(), 'project-0');
+          expect(await second.getProjectId(), 'project-1');
+        });
+
+        expect(lookups, 2);
+      });
+    });
+
     group('resolveProjectIdSync', () {
       test('prefers the credential over ambient project variables', () {
         final appWithCredential = FirebaseApp.initializeApp(

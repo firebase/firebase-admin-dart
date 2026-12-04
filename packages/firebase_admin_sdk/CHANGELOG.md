@@ -1,3 +1,7 @@
+## 0.6.1-wip
+
+- Cache the project ID that `FirebaseApp` discovers through the gcloud CLI or the metadata server, so admin requests and token verification no longer run `gcloud config config-helper` on every call. Concurrent calls share one lookup, and a failed lookup is retried on the next call.
+
 ## 0.6.0
 
 - **Breaking:** Fixed `TenantAwareAuth` not scoping Identity Toolkit v1 user management, email link, and session cookie requests to `tenantId`. These calls now target the configured tenant rather than the default project, `TenantAwareAuth.importUsers` rejects records with a mismatching `tenantId`, and `TenantAwareAuth.verifyIdToken` / `verifySessionCookie` check the tenant claim before revocation lookups.
