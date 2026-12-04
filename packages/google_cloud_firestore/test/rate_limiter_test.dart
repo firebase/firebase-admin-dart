@@ -192,6 +192,21 @@ void main() {
         );
       });
 
+      test('returns 0 delay when the request uses every available token', () {
+        // Fill the bucket to 750 after the first ramp-up, then step the clock
+        // back below it, where capacity is 500.
+        const t = 5 * 60 * 1000;
+        expect(limiter.tryMakeRequest(0, requestTimeMillis: t + 2000), isTrue);
+        expect(
+          limiter.getNextRequestDelayMs(750, requestTimeMillis: t - 1000),
+          0,
+        );
+        expect(
+          limiter.tryMakeRequest(750, requestTimeMillis: t - 1000),
+          isTrue,
+        );
+      });
+
       // Regression test for https://github.com/firebase/firebase-admin-dart/issues/376.
       test('refills after the initial tokens are spent', () {
         expect(limiter.tryMakeRequest(500, requestTimeMillis: 0), isTrue);

@@ -853,9 +853,12 @@ class BulkWriter {
         batch.pendingOps.length,
       );
 
+      // Batches never exceed the initial rate, which is the lowest capacity
+      // the rate limiter reaches, so the batch always fits eventually.
+      assert(delayMs != -1, 'Batch size should be under capacity');
+
       // Always schedule another attempt, as Node does. Dropping the batch here
-      // would leave its writes, and close(), pending forever. The batch size
-      // is capped at the initial rate, so -1 is not expected.
+      // would leave its writes, and close(), pending forever.
       unawaited(
         Future<void>.delayed(
           Duration(milliseconds: math.max(delayMs, 0)),

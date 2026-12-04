@@ -73,7 +73,7 @@ class RateLimiter {
   int getNextRequestDelayMs(int numOperations, {int? requestTimeMillis}) {
     final now = requestTimeMillis ?? _now();
     _refillTokens(now);
-    if (numOperations < _availableTokens) {
+    if (numOperations <= _availableTokens) {
       return 0;
     }
 
