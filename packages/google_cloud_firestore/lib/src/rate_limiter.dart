@@ -23,48 +23,43 @@ part of 'firestore.dart';
 ///
 /// Before each operation, the BulkWriter waits until it has enough capacity
 /// to send the operation without exceeding the rate limit.
+///
+/// Mirrors `RateLimiter` in Node's `@google-cloud/firestore`. Every method
+/// takes an optional request time so tests can drive the clock.
 @internal
 class RateLimiter {
   RateLimiter(
     this._initialCapacity,
     this._multiplier,
     this._multiplierMillis,
-    this._maximumCapacity,
-  ) : _availableTokens = _initialCapacity.toDouble(),
-      _lastRefillTime = DateTime.now().millisecondsSinceEpoch;
+    this._maximumCapacity, {
+    int? startTimeMillis,
+  }) : _startTimeMillis = startTimeMillis ?? _now(),
+       _availableTokens = _initialCapacity.toDouble() {
+    _lastRefillTimeMillis = _startTimeMillis;
+  }
 
   final int _initialCapacity;
   final double _multiplier;
   final int _multiplierMillis;
   final int _maximumCapacity;
 
+  /// When this limiter was created. The capacity grows with the time elapsed
+  /// since then.
+  final int _startTimeMillis;
+
+  /// Number of tokens available. Each operation consumes one token.
   double _availableTokens;
-  int _lastRefillTime;
 
-  /// The current capacity (ops/sec).
-  double get _currentCapacity {
-    final now = DateTime.now().millisecondsSinceEpoch;
-    final millisSinceLastRefill = now - _lastRefillTime;
+  /// When the token bucket was last refilled.
+  late int _lastRefillTimeMillis;
 
-    // Calculate how many times the capacity should have scaled up
-    final timesScaled = (millisSinceLastRefill / _multiplierMillis).floor();
-
-    if (timesScaled > 0) {
-      var newCapacity = _initialCapacity.toDouble();
-      for (var i = 0; i < timesScaled; i++) {
-        newCapacity *= _multiplier;
-      }
-
-      return math.min(newCapacity, _maximumCapacity.toDouble());
-    }
-
-    return _availableTokens;
-  }
+  static int _now() => DateTime.now().millisecondsSinceEpoch;
 
   /// Tries to make the number of operations. Returns true if the request
   /// succeeded and false otherwise.
-  bool tryMakeRequest(int numOperations) {
-    _refillTokens();
+  bool tryMakeRequest(int numOperations, {int? requestTimeMillis}) {
+    _refillTokens(requestTimeMillis ?? _now());
     if (numOperations <= _availableTokens) {
       _availableTokens -= numOperations;
       return true;
@@ -72,53 +67,57 @@ class RateLimiter {
     return false;
   }
 
-  /// Returns the number of ms needed to refill to the specified number of
-  /// tokens, or 0 if capacity is already available.
-  int getNextRequestDelayMs(int requestTokens) {
-    _refillTokens();
-
-    if (requestTokens <= _availableTokens) {
+  /// Returns the number of ms needed to make a request with the provided
+  /// number of operations, 0 if it can be made now, or -1 if it is larger
+  /// than the current capacity and can never be made.
+  int getNextRequestDelayMs(int numOperations, {int? requestTimeMillis}) {
+    final now = requestTimeMillis ?? _now();
+    _refillTokens(now);
+    if (numOperations <= _availableTokens) {
       return 0;
     }
 
-    final capacity = _currentCapacity;
-
-    // If the request is larger than capacity, it can never be fulfilled
-    if (capacity < requestTokens) {
+    final capacity = calculateCapacity(now);
+    if (capacity < numOperations) {
       return -1;
     }
 
-    final tokensNeeded = requestTokens - _availableTokens;
-    final refillTimeMs = (tokensNeeded * 1000 / capacity).ceil();
-
-    return refillTimeMs;
+    final requiredTokens = numOperations - _availableTokens;
+    return (requiredTokens * 1000 / capacity).ceil();
   }
 
   /// Refills the number of available tokens based on how much time has elapsed
   /// since the last refill.
-  void _refillTokens() {
-    final now = DateTime.now().millisecondsSinceEpoch;
-    final elapsedTime = now - _lastRefillTime;
-
-    final capacity = _currentCapacity;
-    final tokensToAdd = elapsedTime * capacity / 1000;
-
-    _availableTokens = math.min(_availableTokens + tokensToAdd, capacity);
-
-    _lastRefillTime = now;
-  }
-
-  /// Requests the specified number of tokens. Waits until the tokens are
-  /// available before returning.
-  Future<void> request(int requestTokens) async {
-    final delayMs = getNextRequestDelayMs(requestTokens);
-
-    if (delayMs > 0) {
-      await Future<void>.delayed(Duration(milliseconds: delayMs));
-      _refillTokens();
+  ///
+  /// Node throws when the request time is before the last refill. A wall clock
+  /// that moves backwards would then fail a batch, so this adds no tokens and
+  /// restarts the refill from the new time instead. Leaving the last refill
+  /// time in the future would stop refills until the clock caught up.
+  void _refillTokens(int requestTimeMillis) {
+    if (requestTimeMillis < _lastRefillTimeMillis) {
+      _lastRefillTimeMillis = requestTimeMillis;
+      return;
     }
 
-    _availableTokens -= requestTokens;
+    final elapsedTime = requestTimeMillis - _lastRefillTimeMillis;
+    final capacity = calculateCapacity(requestTimeMillis);
+    final tokensToAdd = (elapsedTime * capacity / 1000).floorToDouble();
+    if (tokensToAdd > 0) {
+      _availableTokens = math.min(capacity, _availableTokens + tokensToAdd);
+      _lastRefillTimeMillis = requestTimeMillis;
+    }
+  }
+
+  /// The number of operations per second allowed at [requestTimeMillis].
+  ///
+  /// Starts at the initial capacity and is multiplied by the multiplier once
+  /// per elapsed multiplier period, capped at the maximum capacity.
+  @visibleForTesting
+  double calculateCapacity(int requestTimeMillis) {
+    final millisElapsed = math.max(0, requestTimeMillis - _startTimeMillis);
+    final periods = millisElapsed ~/ _multiplierMillis;
+    final scaled = math.pow(_multiplier, periods).toDouble() * _initialCapacity;
+    return math.min(scaled, _maximumCapacity.toDouble()).floorToDouble();
   }
 
   /// For testing: Get available tokens.
