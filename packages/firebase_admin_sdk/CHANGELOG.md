@@ -1,6 +1,14 @@
-## 0.5.7-wip
+## 0.6.1-wip
 
 - Cache the project ID that `FirebaseApp` discovers through the gcloud CLI or the metadata server, so admin requests and token verification no longer run `gcloud config config-helper` on every call. Concurrent calls share one lookup, and a failed lookup is retried on the next call.
+
+## 0.6.0
+
+- **Breaking:** Fixed `TenantAwareAuth` not scoping Identity Toolkit v1 user management, email link, and session cookie requests to `tenantId`. These calls now target the configured tenant rather than the default project, `TenantAwareAuth.importUsers` rejects records with a mismatching `tenantId`, and `TenantAwareAuth.verifyIdToken` / `verifySessionCookie` check the tenant claim before revocation lookups.
+  - **Migration note:** Users created through `TenantAwareAuth` on `<= 0.5.6` were written to the default project and will not appear under `TenantAwareAuth` after upgrading. To move them to a tenant:
+    - **List & filter:** Paginate through `auth.listUsers()` (max 1,000 per page) and filter to the affected users.
+    - **Re-import:** Import them in batches of up to 1,000 with `tenantAuth.importUsers(...)`. To preserve passwords, ensure your service account can read password hashes (so `passwordHash`/`passwordSalt` are not redacted), pass `base64Decode(...)` for non-empty `passwordHash`/`passwordSalt` values, and pass `UserImportOptions` with `UserImportHashOptions(algorithm: HashAlgorithmType.scrypt, ...)` using `base64Decode`-d `key` (`base64_signer_key`), `saltSeparator` (`base64_salt_separator`), `rounds`, and `memoryCost` (`mem_cost`) from **Firebase Console > Authentication > Users > `⋮` > Password hash parameters** (pass `null` for `parallelization`, `blockSize`, and `derivedKeyLength`; `utf8.encode` will silently double-encode hashes).
+    - **Delete originals:** Remove default-project copies with `auth.deleteUsers(...)` (max 1,000 per call, 1 QPS) only for records whose batch `index` is not listed in `UserImportResult.errors`.
 - **Breaking:** `sendEachForMulticast` now accepts `MulticastMessagePayload`; implementers of `Messaging` must update overrides to use the wider parameter type. Add `FidMulticastMessage` for sending to multiple Firebase Installation IDs, and allow mixed token and FID targets in `MulticastMessage`. Deprecate `MulticastMessage` and its `tokens` field in favor of FIDs. (thanks to @jt274)
 - Added Remote Config through `app.remoteConfig()`: read, validate, publish and roll back templates, list versions, and fetch a server template and evaluate it in process with `ServerTemplate.evaluate`.
 - Require `http2: ^3.2.0`, whose `Http2Client` uses 4 MiB stream and 16 MiB connection receive windows instead of 64 KiB, so concurrent requests over the pooled `FirebaseApp.client` connection are no longer throttled to 64 KiB per round trip.
@@ -8,6 +16,7 @@
 - Require `googleapis: '>=17.0.0 <20.0.0'`. Version 17.0.0 adds the FCM `fid` field, and 18.0.0 and 19.0.0 are now supported.
 - Fixed `updateUser` deleting the user's display name, photo URL and phone number whenever the `UpdateRequest` left them out, for example `UpdateRequest(disabled: true)`. Fields you leave out are now unchanged, and setting one to `null` still deletes it.
 - Fixed linking a provider with `UpdateRequest.providerToLink`. Federated providers such as `google.com` were rejected as invalid, and the `email` and `phone` providers threw. `UpdateRequest.copyWith` no longer throws a `TypeError`.
+- Validate tenant and SAML/OIDC provider IDs as safe URL path segments, rejecting malformed or path-traversal values with `auth/invalid-tenant-id` or `auth/invalid-provider-id`.
 - Fixed `FirebaseApp.close()` leaving the app half closed when a service fails to close. The app is now always marked deleted and its HTTP client closed, and the error is rethrown afterwards.
 - Migrate FCM topic management (`subscribeToTopic`, `unsubscribeFromTopic`) to FCM v1 REST API, and deprecate legacy IID methods (`subscribeToTopicLegacy`, `unsubscribeFromTopicLegacy`).
 - Use pooled HTTP/2 connections by default via `package:http2`'s `Http2Client` for `FirebaseApp.client`, multiplexing concurrent HTTPS requests over persistent connections while keeping plain HTTP endpoints (such as GCE metadata server) on HTTP/1.1 fallback.

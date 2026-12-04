@@ -253,6 +253,8 @@ class Transaction {
   ///
   /// Returns a list of [DocumentSnapshot] containing the retrieved documents in
   /// the same order as the provided [documentsRefs].
+  ///
+  /// Throws an [ArgumentError] if [documentsRefs] is empty.
   Future<List<DocumentSnapshot<T>>> getAll<T>(
     List<DocumentReference<T>> documentsRefs, {
     List<FieldPath>? fieldMasks,
@@ -261,6 +263,13 @@ class Transaction {
       throw FirestoreException(
         FirestoreClientErrorCode.failedPrecondition,
         readAfterWriteErrorMsg,
+      );
+    }
+    if (documentsRefs.isEmpty) {
+      throw ArgumentError.value(
+        documentsRefs,
+        'documentsRefs',
+        'must not be empty',
       );
     }
     return _withLazyStartedTransaction<

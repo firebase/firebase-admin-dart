@@ -329,7 +329,10 @@ abstract class _AbstractAuthRequestHandler {
   /// Creates a new Firebase session cookie with the specified duration that can be used for
   /// session management (set as a server side session cookie with custom cookie policy).
   /// The session cookie JWT will have the same payload claims as the provided ID token.
-  Future<String> createSessionCookie(String idToken, {required int expiresIn}) {
+  Future<String> createSessionCookie(
+    String idToken, {
+    required int expiresIn,
+  }) async {
     if (idToken.isEmpty) {
       throw FirebaseAuthAdminException(AuthClientErrorCode.invalidIdToken);
     }
@@ -350,19 +353,14 @@ abstract class _AbstractAuthRequestHandler {
           validDuration: validDuration.toString(),
         );
 
-    return _httpClient.v1((api, projectId) async {
-      final response = await api.projects.createSessionCookie(
-        request,
-        projectId,
-      );
+    final response = await _httpClient.createSessionCookie(request);
 
-      final sessionCookie = response.sessionCookie;
-      if (sessionCookie == null || sessionCookie.isEmpty) {
-        throw FirebaseAuthAdminException(AuthClientErrorCode.internalError);
-      }
+    final sessionCookie = response.sessionCookie;
+    if (sessionCookie == null || sessionCookie.isEmpty) {
+      throw FirebaseAuthAdminException(AuthClientErrorCode.internalError);
+    }
 
-      return response.sessionCookie!;
-    });
+    return sessionCookie;
   }
 
   /// Imports the list of users provided to Firebase Auth. This is useful when
@@ -381,6 +379,9 @@ abstract class _AbstractAuthRequestHandler {
     List<UserImportRecord> users,
     UserImportOptions? options,
   ) async {
+    // Fail quickly if more users than allowed are to be imported.
+    _assertUploadAccountBatchSize(users);
+
     // This will throw if any error is detected in the hash options.
     // For errors in the list of users, this will not throw and will report the errors and the
     // corresponding user index in the user import generated response below.
@@ -391,34 +392,33 @@ abstract class _AbstractAuthRequestHandler {
       userRequestValidator: (userRequest) {
         // Pass true to validate the uploadAccount specific fields.
         // TODO validateCreateEditRequest
+        if (userRequest.tenantId case final tenantId?) {
+          assertIsTenantId(tenantId);
+        }
       },
     );
 
     final request = userImportBuilder.buildRequest();
     final requestUsers = request.users;
-    // Fail quickly if more users than allowed are to be imported.
-    if (requestUsers != null &&
-        requestUsers.length > _maxUploadAccountBatchSize) {
-      throw FirebaseAuthAdminException(
-        AuthClientErrorCode.maximumUserCountExceeded,
-        'A maximum of $_maxUploadAccountBatchSize users can be imported at once.',
-      );
-    }
     // If no remaining user in request after client side processing, there is no need
     // to send the request to the server.
     if (requestUsers == null || requestUsers.isEmpty) {
       return userImportBuilder.buildResponse([]);
     }
 
-    return _httpClient.v1((api, projectId) async {
-      final response = await api.projects.accounts_1.batchCreate(
-        request,
-        projectId,
+    final response = await _httpClient.uploadAccount(request);
+    // No error object is returned if no error encountered.
+    // Rewrite response as UserImportResult and re-insert client previously detected errors.
+    return userImportBuilder.buildResponse(response.error ?? const []);
+  }
+
+  void _assertUploadAccountBatchSize(List<UserImportRecord> users) {
+    if (users.length > _maxUploadAccountBatchSize) {
+      throw FirebaseAuthAdminException(
+        AuthClientErrorCode.maximumUserCountExceeded,
+        'A maximum of $_maxUploadAccountBatchSize users can be imported at once.',
       );
-      // No error object is returned if no error encountered.
-      // Rewrite response as UserImportResult and re-insert client previously detected errors.
-      return userImportBuilder.buildResponse(response.error ?? const []);
-    });
+    }
   }
 
   /// Exports the users (single batch only) with a size of maxResults and starting from
@@ -448,13 +448,10 @@ abstract class _AbstractAuthRequestHandler {
       );
     }
 
-    return _httpClient.v1((api, projectId) async {
-      return api.projects.accounts_1.batchGet(
-        projectId,
-        maxResults: maxResults,
-        nextPageToken: pageToken,
-      );
-    });
+    return _httpClient.downloadAccount(
+      maxResults: maxResults,
+      nextPageToken: pageToken,
+    );
   }
 
   /// Deletes an account identified by a uid.
@@ -463,12 +460,9 @@ abstract class _AbstractAuthRequestHandler {
   ) async {
     assertIsUid(uid);
 
-    return _httpClient.v1((api, projectId) async {
-      return api.projects.accounts_1.delete(
-        auth1.GoogleCloudIdentitytoolkitV1DeleteAccountRequest(localId: uid),
-        projectId,
-      );
-    });
+    return _httpClient.deleteAccount(
+      auth1.GoogleCloudIdentitytoolkitV1DeleteAccountRequest(localId: uid),
+    );
   }
 
   Future<auth1.GoogleCloudIdentitytoolkitV1BatchDeleteAccountsResponse>
@@ -482,15 +476,12 @@ abstract class _AbstractAuthRequestHandler {
       );
     }
 
-    return _httpClient.v1((api, projectId) async {
-      return api.projects.accounts_1.batchDelete(
-        auth1.GoogleCloudIdentitytoolkitV1BatchDeleteAccountsRequest(
-          localIds: uids,
-          force: force,
-        ),
-        projectId,
-      );
-    });
+    return _httpClient.batchDeleteAccounts(
+      auth1.GoogleCloudIdentitytoolkitV1BatchDeleteAccountsRequest(
+        localIds: uids,
+        force: force,
+      ),
+    );
   }
 
   /// Create a new user with the properties supplied.
@@ -498,51 +489,46 @@ abstract class _AbstractAuthRequestHandler {
   /// A [Future] that resolves when the operation completes
   /// with the user id that was created.
   Future<String> createNewAccount(CreateRequest properties) async {
-    return _httpClient.v1((api, projectId) async {
-      var mfaInfo = properties.multiFactor?.enrolledFactors
-          .map((info) => info.toGoogleCloudIdentitytoolkitV1MfaFactor())
-          .toList();
-      if (mfaInfo != null && mfaInfo.isEmpty) mfaInfo = null;
+    var mfaInfo = properties.multiFactor?.enrolledFactors
+        .map((info) => info.toGoogleCloudIdentitytoolkitV1MfaFactor())
+        .toList();
+    if (mfaInfo != null && mfaInfo.isEmpty) mfaInfo = null;
 
-      final response = await api.projects.accounts(
-        auth1.GoogleCloudIdentitytoolkitV1SignUpRequest(
-          disabled: properties.disabled,
-          displayName: properties.displayName?.value,
-          email: properties.email,
-          emailVerified: properties.emailVerified,
-          localId: properties.uid,
-          mfaInfo: mfaInfo,
-          password: properties.password,
-          phoneNumber: properties.phoneNumber?.value,
-          photoUrl: properties.photoURL?.value,
-        ),
-        projectId,
+    final response = await _httpClient.createAccount(
+      auth1.GoogleCloudIdentitytoolkitV1SignUpRequest(
+        disabled: properties.disabled,
+        displayName: properties.displayName?.value,
+        email: properties.email,
+        emailVerified: properties.emailVerified,
+        localId: properties.uid,
+        mfaInfo: mfaInfo,
+        password: properties.password,
+        phoneNumber: properties.phoneNumber?.value,
+        photoUrl: properties.photoURL?.value,
+      ),
+    );
+
+    final localId = response.localId;
+    if (localId == null) {
+      throw FirebaseAuthAdminException(
+        AuthClientErrorCode.internalError,
+        'INTERNAL ASSERT FAILED: Unable to create new user',
       );
+    }
 
-      final localId = response.localId;
-      if (localId == null) {
-        throw FirebaseAuthAdminException(
-          AuthClientErrorCode.internalError,
-          'INTERNAL ASSERT FAILED: Unable to create new user',
-        );
-      }
-
-      return localId;
-    });
+    return localId;
   }
 
   Future<auth1.GoogleCloudIdentitytoolkitV1GetAccountInfoResponse>
   _accountsLookup(
     auth1.GoogleCloudIdentitytoolkitV1GetAccountInfoRequest request,
   ) async {
-    return _httpClient.v1((api, projectId) async {
-      final response = await api.accounts.lookup(request);
-      final users = response.users;
-      if (users == null || users.isEmpty) {
-        throw FirebaseAuthAdminException(AuthClientErrorCode.userNotFound);
-      }
-      return response;
-    });
+    final response = await _httpClient.lookupAccounts(request);
+    final users = response.users;
+    if (users == null || users.isEmpty) {
+      throw FirebaseAuthAdminException(AuthClientErrorCode.userNotFound);
+    }
+    return response;
   }
 
   /// Looks up a user by uid.
@@ -670,7 +656,7 @@ abstract class _AbstractAuthRequestHandler {
       }
     }
 
-    return _httpClient.v1((api, projectId) => api.accounts.lookup(request));
+    return _httpClient.lookupAccounts(request);
   }
 
   /// Edits an existing user.
@@ -1124,11 +1110,27 @@ class AuthRequestHandler extends _AbstractAuthRequestHandler {
 /// Tenant-aware request handler extending the abstract auth request handler.
 class _TenantAwareAuthRequestHandler extends _AbstractAuthRequestHandler {
   _TenantAwareAuthRequestHandler(super.app, this.tenantId)
-    : _tenantHttpClient = _TenantAwareAuthHttpClient(app, tenantId);
+    : super(httpClient: _TenantAwareAuthHttpClient(app, tenantId));
 
   final String tenantId;
-  final _TenantAwareAuthHttpClient _tenantHttpClient;
 
   @override
-  _TenantAwareAuthHttpClient get _httpClient => _tenantHttpClient;
+  Future<UserImportResult> uploadAccount(
+    List<UserImportRecord> users,
+    UserImportOptions? options,
+  ) async {
+    _assertUploadAccountBatchSize(users);
+    for (var i = 0; i < users.length; i++) {
+      final userTenantId = users[i].tenantId;
+      if (userTenantId != null &&
+          userTenantId.isNotEmpty &&
+          userTenantId != tenantId) {
+        throw FirebaseAuthAdminException(
+          AuthClientErrorCode.mismatchingTenantId,
+          'UserRecord of index "$i" has mismatching tenant ID "$userTenantId"',
+        );
+      }
+    }
+    return super.uploadAccount(users, options);
+  }
 }

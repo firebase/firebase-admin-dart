@@ -83,6 +83,9 @@ interface class CollectionGroup<T> extends Query<T> {
   Future<List<List<firestore_v1.Value>>> _fetchAllPartitionCursors(
     int desiredPartitionCount,
   ) async {
+    if (firestore._initializeIfNeeded() case final pending?) {
+      await pending;
+    }
     final partitions = <List<firestore_v1.Value>>[];
 
     // Partition queries require explicit ordering by __name__.
