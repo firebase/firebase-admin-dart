@@ -368,16 +368,13 @@ class Firestore {
 
   /// The project ID if it is already known, without throwing when it is not.
   ///
-  /// Checks the cache, then an explicitly configured ID, then the synchronous
-  /// discovery strategies. The async strategies (gcloud CLI, metadata server)
-  /// are handled by [FirestoreHttpClient.resolveProjectId] and cached, so this
-  /// is null on a fresh instance that relies on them until [_initializeIfNeeded]
+  /// Delegates to [FirestoreHttpClient.getProjectId], which owns the
+  /// precedence order. The async strategies (gcloud CLI, metadata server) are
+  /// handled by [FirestoreHttpClient.resolveProjectId] and cached, so this is
+  /// null on a fresh instance that relies on them until [_initializeIfNeeded]
   /// or the first API call completes.
-  String? get _knownProjectId {
-    return _firestoreClient.cachedProjectId ??
-        _settings.projectId ??
-        _firestoreClient.getProjectId();
-  }
+  String? get _knownProjectId =>
+      _firestoreClient.cachedProjectId ?? _firestoreClient.getProjectId();
 
   /// Resolves the project ID before code that builds resource names
   /// synchronously, such as a commit request or a query's parent path.
