@@ -285,6 +285,95 @@ void main() {
       expect(encoded, contains('$_documents/u/2'));
     });
 
+    test('cursor equality does not need the project ID', () {
+      Query<DocumentData> startAt(List<Object?> values) =>
+          firestore.collection('col').orderBy('a').startAt(values);
+
+      expect(startAt([firestore.doc('col/a')]), isNot(startAt(['col/a'])));
+      expect(startAt([firestore.doc('col/a')]), isNot(startAt([null])));
+      expect(
+        startAt([
+          {'r': firestore.doc('col/a')},
+        ]),
+        isNot(
+          startAt([
+            {'r': 1},
+          ]),
+        ),
+      );
+      expect({
+        startAt([firestore.doc('col/a')]),
+        startAt(['col/a']),
+      }, hasLength(2));
+      expect(resolved, isNull);
+    });
+
+    test('Query cursors encode reference values lazily', () async {
+      firestore_v1.RunQueryRequest? sent;
+      stubApi<Stream<firestore_v1.RunQueryResponse>>(
+        FakeFirestore(
+          runQuery: (request) {
+            sent = request;
+            return Stream.value(
+              firestore_v1.RunQueryResponse(
+                readTime: protobuf_v1.Timestamp(seconds: 1),
+              ),
+            );
+          },
+        ),
+      );
+
+      final query = firestore
+          .collection('col')
+          .orderBy(FieldPath.documentId)
+          .startAt([firestore.doc('col/a')])
+          .endBefore([firestore.doc('col/z')]);
+      expect(resolved, isNull);
+      expect(
+        query,
+        firestore
+            .collection('col')
+            .orderBy(FieldPath.documentId)
+            .startAt([firestore.doc('col/a')])
+            .endBefore([firestore.doc('col/z')]),
+      );
+
+      await query.get();
+
+      final structuredQuery = sent!.structuredQuery!;
+      expect(
+        structuredQuery.startAt!.values.single.referenceValue,
+        '$_documents/col/a',
+      );
+      expect(
+        structuredQuery.endAt!.values.single.referenceValue,
+        '$_documents/col/z',
+      );
+    });
+
+    test('Pipeline createFrom() encodes cursor references lazily', () async {
+      firestore_v1.ExecutePipelineRequest? sent;
+      stubApi<Stream<firestore_v1.ExecutePipelineResponse>>(
+        FakeFirestore(
+          executePipeline: (request) {
+            sent = request;
+            return Stream.value(firestore_v1.ExecutePipelineResponse());
+          },
+        ),
+      );
+
+      final pipeline = firestore.pipeline().createFrom(
+        firestore.collection('col').orderBy(FieldPath.documentId).startAfter([
+          firestore.doc('col/a'),
+        ]),
+      );
+      expect(resolved, isNull);
+
+      await pipeline.execute();
+
+      expect(sent!.toJson().toString(), contains('$_documents/col/a'));
+    });
+
     test('a failed discovery rejects the call without a request', () async {
       when(
         () => client.resolveProjectId(),

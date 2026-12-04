@@ -123,13 +123,21 @@ final class QueryPartition<T extends Object?> {
 
     if (_startAt != null) {
       queryOptions = queryOptions.copyWith(
-        startAt: _QueryCursor(before: true, values: _startAt),
+        startAt: _QueryCursor(
+          before: true,
+          values: _startAt,
+          serializer: _firestore._serializer,
+        ),
       );
     }
 
     if (_endBefore != null) {
       queryOptions = queryOptions.copyWith(
-        endAt: _QueryCursor(before: true, values: _endBefore),
+        endAt: _QueryCursor(
+          before: true,
+          values: _endBefore,
+          serializer: _firestore._serializer,
+        ),
       );
     }
 

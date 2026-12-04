@@ -98,8 +98,9 @@ interface class Query<T> {
       );
     }
 
-    final cursorValues = <firestore_v1.Value>[];
-    final cursor = _QueryCursor(before: before, values: cursorValues);
+    // Kept unencoded: a DocumentReference needs the project ID, which may
+    // only be discovered when the query runs.
+    final cursorValues = <Object?>[];
 
     for (var i = 0; i < effectiveFieldValues.length; ++i) {
       final fieldValue = effectiveFieldValues[i];
@@ -113,10 +114,16 @@ interface class Query<T> {
       }
 
       _validateQueryValue('$i', fieldValue);
-      cursor.values.add(firestore._serializer.encodeValue(fieldValue)!);
+      // Copied after validation, which rejects cycles, so that changes the
+      // caller makes after this call don't reach the query.
+      cursorValues.add(_copyCursorValue(fieldValue));
     }
 
-    return cursor;
+    return _QueryCursor(
+      before: before,
+      values: List.unmodifiable(cursorValues),
+      serializer: firestore._serializer,
+    );
   }
 
   (_QueryCursor, List<_FieldOrder>) _cursorFromValues({
@@ -627,23 +634,17 @@ interface class Query<T> {
       return _FieldOrder(fieldPath: order.fieldPath, direction: dir)._toProto();
     }).toList();
 
-    // Swap the cursors to match the now-flipped query ordering.
-    final reversedStartAt = _queryOptions.endAt != null
-        ? _toCursor(
-            _QueryCursor(
-              values: _queryOptions.endAt!.values,
-              before: !_queryOptions.endAt!.before,
-            ),
-          )
-        : null;
-    final reversedEndAt = _queryOptions.startAt != null
-        ? _toCursor(
-            _QueryCursor(
-              values: _queryOptions.startAt!.values,
-              before: !_queryOptions.startAt!.before,
-            ),
-          )
-        : null;
+    // Swap the cursors to match the now-flipped query ordering, reusing the
+    // values _toStructuredQuery already encoded.
+    firestore_v1.Cursor? flipped(firestore_v1.Cursor? cursor) {
+      if (cursor == null) return null;
+      return cursor.before
+          ? firestore_v1.Cursor(values: cursor.values)
+          : firestore_v1.Cursor(before: true, values: cursor.values);
+    }
+
+    final reversedStartAt = flipped(structuredQuery.endAt);
+    final reversedEndAt = flipped(structuredQuery.startAt);
 
     return firestore_v1.StructuredQuery(
       select: structuredQuery.select,
@@ -688,13 +689,16 @@ interface class Query<T> {
     );
   }
 
-  /// Converts a QueryCursor to its proto representation.
+  /// Converts a QueryCursor to its proto representation, encoding its values.
+  ///
+  /// Runs when the request is built, after the project ID is discovered.
   firestore_v1.Cursor? _toCursor(_QueryCursor? cursor) {
     if (cursor == null) return null;
 
+    final values = cursor.encodeValues();
     return cursor.before
-        ? firestore_v1.Cursor(before: true, values: cursor.values)
-        : firestore_v1.Cursor(values: cursor.values);
+        ? firestore_v1.Cursor(before: true, values: values)
+        : firestore_v1.Cursor(values: values);
   }
 
   // TODO onSnapshot

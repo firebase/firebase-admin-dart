@@ -2,6 +2,7 @@
 
 - Fixed `Firestore` throwing `StateError: Project ID has not been discovered yet` when the project ID could only be found through the gcloud CLI or the metadata server, for example on Cloud Run or Compute Engine without `GOOGLE_CLOUD_PROJECT`. `DocumentReference.get()`, `create()`, `set()`, `update()` and `delete()`, `getAll()`, `WriteBatch.commit()`, `runTransaction()`, `Query.get()`, `AggregateQuery.get()` and `explain()`, and `getPartitions()` now discover the project ID before building their requests, like the Node Admin SDK, so no explicit `Settings.projectId` is needed. Concurrent first requests share one lookup. `Pipeline.createFrom()` no longer throws for a query that filters on a `DocumentReference` before the project ID is known.
 - When no project ID can be found, these calls now fail with the `MetadataServerException` from `package:google_cloud`'s discovery, which lists the environment variables to set, instead of a `StateError`. Code that caught `StateError` for a missing project ID should catch `MetadataServerException` too.
+- Fixed `startAt()`, `startAfter()`, `endAt()` and `endBefore()` throwing `StateError: Project ID has not been discovered yet` for a `DocumentReference` cursor value, such as on a `FieldPath.documentId` ordering, when the project ID can only be found asynchronously. Cursor values are now encoded when the query runs rather than when it is built; invalid values still throw immediately. This also applies to `Pipeline.createFrom()` on a query with cursors. The Node Admin SDK throws in this case.
 
 ## 0.6.0
 
