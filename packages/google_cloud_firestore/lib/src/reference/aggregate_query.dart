@@ -51,6 +51,9 @@ class AggregateQuery {
     ExplainOptions? options,
   ]) async {
     final firestore = query.firestore;
+    if (firestore._initializeIfNeeded() case final pending?) {
+      await pending;
+    }
 
     final aggregationQuery = _toProto(
       parent: query._buildProtoParentPath(),
@@ -123,6 +126,9 @@ class AggregateQuery {
   /// ```
   Future<AggregateQuerySnapshot> get() async {
     final firestore = query.firestore;
+    if (firestore._initializeIfNeeded() case final pending?) {
+      await pending;
+    }
 
     final request = _toProto(
       parent: query._buildProtoParentPath(),

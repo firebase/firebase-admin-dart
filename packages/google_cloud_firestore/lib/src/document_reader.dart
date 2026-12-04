@@ -24,12 +24,14 @@ class _BatchGetResponse<T> {
 class _DocumentReader<T> {
   _DocumentReader({
     required this.firestore,
-    required this.documents,
+    required List<DocumentReference<T>> documents,
     required this.fieldMask,
     this.transactionId,
     this.readTime,
     this.transactionOptions,
-  }) : _outstandingDocuments = documents.map((e) => e._formattedName).toSet(),
+  }) : // A copy: the request is built after an await, by which point the
+       // caller may have changed its list.
+       documents = [...documents],
        assert(
          [transactionId, readTime, transactionOptions].nonNulls.length <= 1,
          'Only transactionId or readTime or transactionOptions must be provided. transactionId = $transactionId, readTime = $readTime, transactionOptions = $transactionOptions',
@@ -46,7 +48,10 @@ class _DocumentReader<T> {
   final String? transactionId;
   final Timestamp? readTime;
   final firestore_v1.TransactionOptions? transactionOptions;
-  final Set<String> _outstandingDocuments;
+  // Built on first use, after [_get] has resolved the project ID.
+  late final Set<String> _outstandingDocuments = documents
+      .map((e) => e._formattedName)
+      .toSet();
   final _retreivedDocuments = <String, DocumentSnapshot<DocumentData>>{};
 
   /// Invokes the BatchGetDocuments RPC and returns the results.
@@ -55,6 +60,9 @@ class _DocumentReader<T> {
   }
 
   Future<_BatchGetResponse<T>> _get() async {
+    if (firestore._initializeIfNeeded() case final pending?) {
+      await pending;
+    }
     await _fetchDocuments();
 
     // BatchGetDocuments doesn't preserve document order. We use the request

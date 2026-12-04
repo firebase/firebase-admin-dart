@@ -182,13 +182,28 @@ class Http2WithHttp1FallbackClient extends BaseClient {
 ///
 /// Provides authenticated API access with automatic project ID discovery.
 class FirestoreHttpClient {
-  FirestoreHttpClient({required this.credential, required Settings settings})
-    : _settings = settings;
+  FirestoreHttpClient({
+    required this.credential,
+    required Settings settings,
+    @visibleForTesting Future<String> Function()? computeProjectId,
+  }) : _settings = settings,
+       _computeProjectId = computeProjectId ?? google_cloud.computeProjectId;
 
   final Credential credential;
   final Settings _settings;
 
+  /// The async discovery strategies (gcloud CLI, metadata server).
+  final Future<String> Function() _computeProjectId;
+
   String? _cachedProjectId;
+
+  /// The in-flight async discovery, shared by concurrent callers.
+  ///
+  /// It never completes with an error: a failure is carried as a value and
+  /// rethrown by each caller. Dart doesn't deliver a future's error to a
+  /// listener in another error zone, so a failing shared future would leave a
+  /// caller in a different `runZonedGuarded` waiting forever.
+  Future<(String?, Object?, StackTrace?)>? _pendingProjectId;
 
   String? get cachedProjectId => _cachedProjectId;
 
@@ -201,7 +216,8 @@ class FirestoreHttpClient {
   /// the credentials file at `GOOGLE_APPLICATION_CREDENTIALS`.
   ///
   /// Returns `null` when only async strategies (gcloud CLI, metadata server)
-  /// could succeed; those are handled by [_run] and cached in [cachedProjectId].
+  /// could succeed; those are handled by [resolveProjectId] and cached in
+  /// [cachedProjectId].
   String? getProjectId() {
     if (_cachedProjectId != null) return _cachedProjectId;
 
@@ -317,14 +333,40 @@ class FirestoreHttpClient {
     );
   }
 
+  /// Resolves the project ID, falling back to the async strategies (gcloud
+  /// CLI, metadata server) when [getProjectId] finds none, and caches it in
+  /// [cachedProjectId].
+  ///
+  /// Concurrent callers share one discovery. A failed discovery is not cached,
+  /// so the next call tries again. Throws a [StateError] once [close] has been
+  /// called, like every request, instead of starting a discovery.
+  Future<String> resolveProjectId() async {
+    if (_closeFuture != null) {
+      throw StateError('FirestoreHttpClient has already been closed.');
+    }
+
+    final known = getProjectId();
+    if (known != null) return known;
+
+    final pending = _pendingProjectId ??= Future.sync(_computeProjectId).then(
+      (projectId) => (_cachedProjectId = projectId, null, null),
+      onError: (Object error, StackTrace stackTrace) =>
+          (null, error, stackTrace),
+    );
+    try {
+      final (projectId, error, stackTrace) = await pending;
+      if (error != null) Error.throwWithStackTrace(error, stackTrace!);
+      return projectId!;
+    } finally {
+      if (identical(_pendingProjectId, pending)) _pendingProjectId = null;
+    }
+  }
+
   Future<R> _run<R>(
     Future<R> Function(googleapis_auth.AuthClient client, String projectId) fn,
   ) async {
     final client = await _client;
-
-    final projectId = getProjectId() ?? await google_cloud.computeProjectId();
-
-    _cachedProjectId = projectId;
+    final projectId = await resolveProjectId();
 
     return firestoreGuard(() => fn(client, projectId));
   }
