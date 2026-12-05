@@ -1,3 +1,7 @@
+## Unreleased fix
+
+- Fixed `MultiFactorInfo` parsing `enrolledAt` as epoch milliseconds. Identity Toolkit returns an RFC 3339 timestamp, so every enrolled factor was dropped from `UserRecord.multiFactor` and `enrolledFactors` was always empty.
+
 ## 0.6.0
 
 - **Breaking:** Fixed `TenantAwareAuth` not scoping Identity Toolkit v1 user management, email link, and session cookie requests to `tenantId`. These calls now target the configured tenant rather than the default project, `TenantAwareAuth.importUsers` rejects records with a mismatching `tenantId`, and `TenantAwareAuth.verifyIdToken` / `verifySessionCookie` check the tenant claim before revocation lookups.

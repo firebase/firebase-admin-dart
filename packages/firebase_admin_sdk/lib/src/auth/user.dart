@@ -292,9 +292,9 @@ abstract class MultiFactorInfo {
         ),
       ),
       displayName = response.displayName,
-      enrollmentTime = response.enrolledAt
-          .let(int.parse)
-          .let(DateTime.fromMillisecondsSinceEpoch);
+      // Identity Toolkit returns `enrolledAt` as an RFC 3339 timestamp, the
+      // format `UpdateMultiFactorInfoRequest` also sends.
+      enrollmentTime = response.enrolledAt.let<DateTime?>(DateTime.tryParse);
 
   /// Initializes the MultiFactorInfo associated subclass using the server side.
   /// If no MultiFactorInfo is associated with the response, null is returned.
