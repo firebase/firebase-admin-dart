@@ -160,7 +160,7 @@ void main() {
           mfaEnrollmentId: 'mfa-123',
           displayName: 'My Phone',
           phoneInfo: '+15555551234',
-          enrolledAt: '1234567890000',
+          enrolledAt: '2009-02-13T23:31:30Z',
         ),
       );
 
@@ -168,10 +168,7 @@ void main() {
       expect(mfaInfo.displayName, 'My Phone');
       expect(mfaInfo.phoneNumber, '+15555551234');
       expect(mfaInfo.factorId, MultiFactorId.phone);
-      expect(
-        mfaInfo.enrollmentTime,
-        DateTime.fromMillisecondsSinceEpoch(1234567890000),
-      );
+      expect(mfaInfo.enrollmentTime, DateTime.utc(2009, 2, 13, 23, 31, 30));
     });
 
     test('fromResponse throws when mfaEnrollmentId is missing', () {
@@ -191,7 +188,7 @@ void main() {
           mfaEnrollmentId: 'mfa-456',
           displayName: 'Work Phone',
           phoneInfo: '+19876543210',
-          enrolledAt: '1000000000000',
+          enrolledAt: '2001-09-09T01:46:40Z',
         ),
       );
 
@@ -219,7 +216,7 @@ void main() {
           mfaEnrollmentId: 'totp-123',
           displayName: 'My Authenticator',
           totpInfo: auth1.GoogleCloudIdentitytoolkitV1TotpInfo(),
-          enrolledAt: '1234567890000',
+          enrolledAt: '2009-02-13T23:31:30Z',
         ),
       );
 
@@ -227,10 +224,7 @@ void main() {
       expect(mfaInfo.displayName, 'My Authenticator');
       expect(mfaInfo.totpInfo, isA<TotpInfo>());
       expect(mfaInfo.factorId, MultiFactorId.totp);
-      expect(
-        mfaInfo.enrollmentTime,
-        DateTime.fromMillisecondsSinceEpoch(1234567890000),
-      );
+      expect(mfaInfo.enrollmentTime, DateTime.utc(2009, 2, 13, 23, 31, 30));
     });
 
     test('fromResponse with minimal fields', () {
@@ -238,7 +232,7 @@ void main() {
         auth1.GoogleCloudIdentitytoolkitV1MfaEnrollment(
           mfaEnrollmentId: 'totp-456',
           totpInfo: auth1.GoogleCloudIdentitytoolkitV1TotpInfo(),
-          enrolledAt: '1000000000000',
+          enrolledAt: '2001-09-09T01:46:40Z',
         ),
       );
 
@@ -265,7 +259,7 @@ void main() {
           mfaEnrollmentId: 'totp-789',
           displayName: 'Work Authenticator',
           totpInfo: auth1.GoogleCloudIdentitytoolkitV1TotpInfo(),
-          enrolledAt: '2000000000000',
+          enrolledAt: '2033-05-18T03:33:20Z',
         ),
       );
 
@@ -284,7 +278,7 @@ void main() {
         auth1.GoogleCloudIdentitytoolkitV1MfaEnrollment(
           mfaEnrollmentId: 'phone-1',
           phoneInfo: '+15555555555',
-          enrolledAt: '1000',
+          enrolledAt: '2024-01-01T00:00:00.123456Z',
         ),
       );
 
@@ -297,7 +291,7 @@ void main() {
         auth1.GoogleCloudIdentitytoolkitV1MfaEnrollment(
           mfaEnrollmentId: 'totp-1',
           totpInfo: auth1.GoogleCloudIdentitytoolkitV1TotpInfo(),
-          enrolledAt: '1000',
+          enrolledAt: '2024-01-01T00:00:00.123456Z',
         ),
       );
 
@@ -311,7 +305,7 @@ void main() {
           mfaEnrollmentId: 'both-1',
           phoneInfo: '+15555555555',
           totpInfo: auth1.GoogleCloudIdentitytoolkitV1TotpInfo(),
-          enrolledAt: '1000',
+          enrolledAt: '2024-01-01T00:00:00.123456Z',
         ),
       );
 
@@ -319,11 +313,28 @@ void main() {
       expect(mfaInfo?.factorId, MultiFactorId.phone);
     });
 
+    test('keeps a factor whose enrolledAt is an RFC 3339 timestamp', () {
+      // The format Identity Toolkit returns for accounts:lookup.
+      final mfaInfo = MultiFactorInfo.initMultiFactorInfo(
+        auth1.GoogleCloudIdentitytoolkitV1MfaEnrollment(
+          mfaEnrollmentId: 'phone-2',
+          phoneInfo: '+15555555555',
+          enrolledAt: '2026-12-05T18:22:34.392Z',
+        ),
+      );
+
+      expect(mfaInfo, isA<PhoneMultiFactorInfo>());
+      expect(
+        mfaInfo?.enrollmentTime,
+        DateTime.utc(2026, 12, 5, 18, 22, 34, 392),
+      );
+    });
+
     test('returns null when neither phoneInfo nor totpInfo is present', () {
       final mfaInfo = MultiFactorInfo.initMultiFactorInfo(
         auth1.GoogleCloudIdentitytoolkitV1MfaEnrollment(
           mfaEnrollmentId: 'unknown-1',
-          enrolledAt: '1000',
+          enrolledAt: '2024-01-01T00:00:00.123456Z',
         ),
       );
 
@@ -336,7 +347,7 @@ void main() {
         auth1.GoogleCloudIdentitytoolkitV1MfaEnrollment(
           // Missing mfaEnrollmentId will cause error
           phoneInfo: '+15555555555',
-          enrolledAt: '1000',
+          enrolledAt: '2024-01-01T00:00:00.123456Z',
         ),
       );
 
@@ -352,12 +363,12 @@ void main() {
             auth1.GoogleCloudIdentitytoolkitV1MfaEnrollment(
               mfaEnrollmentId: 'factor-1',
               phoneInfo: '+11111111111',
-              enrolledAt: '1000',
+              enrolledAt: '2024-01-01T00:00:00.123456Z',
             ),
             auth1.GoogleCloudIdentitytoolkitV1MfaEnrollment(
               mfaEnrollmentId: 'factor-2',
               phoneInfo: '+12222222222',
-              enrolledAt: '2000',
+              enrolledAt: '1970-01-01T00:00:02Z',
             ),
           ],
         ),
@@ -391,7 +402,7 @@ void main() {
             auth1.GoogleCloudIdentitytoolkitV1MfaEnrollment(
               mfaEnrollmentId: 'mfa-1',
               phoneInfo: '+15555555555',
-              enrolledAt: '5000',
+              enrolledAt: '1970-01-01T00:00:05Z',
             ),
           ],
         ),
@@ -412,13 +423,13 @@ void main() {
               mfaEnrollmentId: 'totp-factor-1',
               totpInfo: auth1.GoogleCloudIdentitytoolkitV1TotpInfo(),
               displayName: 'Google Authenticator',
-              enrolledAt: '1000',
+              enrolledAt: '2024-01-01T00:00:00.123456Z',
             ),
             auth1.GoogleCloudIdentitytoolkitV1MfaEnrollment(
               mfaEnrollmentId: 'totp-factor-2',
               totpInfo: auth1.GoogleCloudIdentitytoolkitV1TotpInfo(),
               displayName: 'Authy',
-              enrolledAt: '2000',
+              enrolledAt: '1970-01-01T00:00:02Z',
             ),
           ],
         ),
@@ -438,17 +449,17 @@ void main() {
             auth1.GoogleCloudIdentitytoolkitV1MfaEnrollment(
               mfaEnrollmentId: 'phone-1',
               phoneInfo: '+15555555555',
-              enrolledAt: '1000',
+              enrolledAt: '2024-01-01T00:00:00.123456Z',
             ),
             auth1.GoogleCloudIdentitytoolkitV1MfaEnrollment(
               mfaEnrollmentId: 'totp-1',
               totpInfo: auth1.GoogleCloudIdentitytoolkitV1TotpInfo(),
-              enrolledAt: '2000',
+              enrolledAt: '1970-01-01T00:00:02Z',
             ),
             auth1.GoogleCloudIdentitytoolkitV1MfaEnrollment(
               mfaEnrollmentId: 'phone-2',
               phoneInfo: '+16666666666',
-              enrolledAt: '3000',
+              enrolledAt: '1970-01-01T00:00:03Z',
             ),
           ],
         ),
@@ -468,7 +479,7 @@ void main() {
               mfaEnrollmentId: 'totp-test',
               totpInfo: auth1.GoogleCloudIdentitytoolkitV1TotpInfo(),
               displayName: 'My App',
-              enrolledAt: '9999',
+              enrolledAt: '1970-01-01T00:00:09.999Z',
             ),
           ],
         ),
@@ -597,7 +608,7 @@ void main() {
             auth1.GoogleCloudIdentitytoolkitV1MfaEnrollment(
               mfaEnrollmentId: 'mfa-123',
               phoneInfo: '+15555555555',
-              enrolledAt: '1000',
+              enrolledAt: '2024-01-01T00:00:00.123456Z',
             ),
           ],
         ),
@@ -656,7 +667,7 @@ void main() {
             auth1.GoogleCloudIdentitytoolkitV1MfaEnrollment(
               mfaEnrollmentId: 'mfa-1',
               phoneInfo: '+11111111111',
-              enrolledAt: '3000',
+              enrolledAt: '1970-01-01T00:00:03Z',
             ),
           ],
         ),
