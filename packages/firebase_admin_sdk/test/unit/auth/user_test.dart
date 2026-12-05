@@ -330,6 +330,19 @@ void main() {
       );
     });
 
+    test('keeps a factor whose enrolledAt cannot be parsed', () {
+      final mfaInfo = MultiFactorInfo.initMultiFactorInfo(
+        auth1.GoogleCloudIdentitytoolkitV1MfaEnrollment(
+          mfaEnrollmentId: 'phone-3',
+          phoneInfo: '+15555555555',
+          enrolledAt: 'not a timestamp',
+        ),
+      );
+
+      expect(mfaInfo, isA<PhoneMultiFactorInfo>());
+      expect(mfaInfo?.enrollmentTime, isNull);
+    });
+
     test('returns null when neither phoneInfo nor totpInfo is present', () {
       final mfaInfo = MultiFactorInfo.initMultiFactorInfo(
         auth1.GoogleCloudIdentitytoolkitV1MfaEnrollment(
