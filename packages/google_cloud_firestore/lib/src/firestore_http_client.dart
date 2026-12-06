@@ -368,7 +368,13 @@ class FirestoreHttpClient {
     final client = await _client;
     final projectId = await resolveProjectId();
 
-    return firestoreGuard(() => fn(client, projectId));
+    final result = await firestoreGuard(() => fn(client, projectId));
+    // A streaming RPC sends its request, and so throws its errors, only when
+    // its stream is listened to: convert those errors as well.
+    if (result is Stream) {
+      return result.handleError(handleFirestoreException) as R;
+    }
+    return result;
   }
 
   /// Executes a Firestore v1 API operation with automatic projectId injection.
