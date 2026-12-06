@@ -23,16 +23,16 @@ final _transaction = base64Encode([1, 2, 3]);
 
 void main() {
   group('errors of streaming reads', () {
-    late HttpServer server;
-    late Firestore firestore;
+    HttpServer? server;
+    Firestore? firestore;
     late List<String> calls;
 
     /// Serves the RPCs of a transaction. [aborted] answers its first call with
     /// 409 ABORTED, as Firestore does under contention: a streaming RPC sends
-    /// its error as a JSON array.
-    Future<void> serve(String aborted) async {
-      server = await HttpServer.bind('localhost', 0);
-      server.listen((request) async {
+    /// its error as a JSON array. Returns the Firestore that talks to it.
+    Future<Firestore> serve(String aborted) async {
+      final bound = server = await HttpServer.bind('localhost', 0);
+      bound.listen((request) async {
         await request.drain<void>();
         final method = request.uri.path.split(':').last;
         final first = !calls.contains(method);
@@ -74,11 +74,11 @@ void main() {
         }
         await response.close();
       });
-      firestore = Firestore(
+      return firestore = Firestore(
         settings: Settings(
           projectId: 'test-project',
           environmentOverride: {
-            'FIRESTORE_EMULATOR_HOST': 'localhost:${server.port}',
+            'FIRESTORE_EMULATOR_HOST': 'localhost:${bound.port}',
           },
         ),
       );
@@ -87,15 +87,15 @@ void main() {
     setUp(() => calls = []);
 
     tearDown(() async {
-      await firestore.terminate();
-      await server.close(force: true);
+      await firestore?.terminate();
+      await server?.close(force: true);
     });
 
     test('are thrown as FirestoreException', () async {
-      await serve('runQuery');
+      final db = await serve('runQuery');
 
       await expectLater(
-        firestore.collection('c').get(),
+        db.collection('c').get(),
         throwsA(
           isA<FirestoreException>().having(
             (e) => e.errorCode,
@@ -116,13 +116,13 @@ void main() {
           ),
         ]) {
       test('retry the transaction when its $rpc read is aborted', () async {
-        await serve(rpc);
+        final db = await serve(rpc);
         var attempts = 0;
 
-        final result = await firestore.runTransaction((tx) async {
+        final result = await db.runTransaction((tx) async {
           attempts++;
-          await read(tx, firestore);
-          tx.set(firestore.doc('c/e'), {'value': 1});
+          await read(tx, db);
+          tx.set(db.doc('c/e'), {'value': 1});
           return 'done';
         });
 
