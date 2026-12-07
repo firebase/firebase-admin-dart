@@ -75,10 +75,11 @@ class AuthRetryClient extends http.BaseClient {
   }
 
   Duration? _parseRetryAfter(String value) {
-    final seconds = int.tryParse(value.trim());
+    final trimmed = value.trim();
+    final seconds = int.tryParse(trimmed);
     if (seconds != null) return Duration(seconds: seconds);
     try {
-      return parseHttpDate(value).difference(_now());
+      return parseHttpDate(trimmed).difference(_now());
     } on FormatException {
       return null;
     }
