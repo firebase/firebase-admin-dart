@@ -1651,6 +1651,50 @@ void main() {
 
         verify(() => clientMock.send(any())).called(1);
       });
+
+      test(
+        'retries when the backend answers 503 Service Unavailable',
+        () async {
+          const testUid = 'test-uid-123';
+          final clientMock = MockAuthClient();
+          final responses = [
+            (
+              503,
+              {
+                'error': {
+                  'code': 503,
+                  'message': 'The service is currently unavailable.',
+                  'status': 'UNAVAILABLE',
+                },
+              },
+            ),
+            (
+              200,
+              {
+                'users': [
+                  {'localId': testUid, 'createdAt': '1234567890000'},
+                ],
+              },
+            ),
+          ];
+          when(() => clientMock.send(any())).thenAnswer((_) async {
+            final (status, body) = responses.removeAt(0);
+            return StreamedResponse(
+              Stream.value(utf8.encode(jsonEncode(body))),
+              status,
+              headers: {'content-type': 'application/json'},
+            );
+          });
+
+          final app = createApp(client: clientMock, name: 'test-get-user-503');
+          final testAuth = Auth.internal(app);
+
+          final user = await testAuth.getUser(testUid);
+
+          expect(user.uid, equals(testUid));
+          verify(() => clientMock.send(any())).called(2);
+        },
+      );
     });
 
     group('getUserByEmail', () {

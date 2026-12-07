@@ -572,15 +572,25 @@ class AuthHttpClient {
   }
 
   Future<R> _run<R>(
-    Future<R> Function(googleapis_auth.AuthClient client, String projectId) fn,
+    Future<R> Function(http.Client client, String projectId) fn,
   ) {
     return _authGuard(() async {
       // Use the cached client (created once based on emulator configuration)
       final client = await _client;
       final projectId = await app.getProjectId();
-      return fn(client, projectId);
+      return fn(_retryUnavailable(client), projectId);
     });
   }
+
+  /// [client], sending a request again when the Auth API answers
+  /// 503 Service Unavailable, as the Node.js and Go Admin SDKs do: up to 4
+  /// more times, after 0.5, 1, 2 and 4 seconds.
+  http.Client _retryUnavailable(http.Client client) => RetryClient(
+    client,
+    retries: 4,
+    when: (response) => response.statusCode == 503,
+    delay: (retryCount) => Duration(milliseconds: 500 * (1 << retryCount)),
+  );
 
   Future<R> v1<R>(
     Future<R> Function(auth1.IdentityToolkitApi api, String projectId) fn,
