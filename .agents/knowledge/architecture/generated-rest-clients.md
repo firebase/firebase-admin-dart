@@ -1,7 +1,7 @@
 ---
 type: Decision
 title: Admin services use generated REST clients from googleapis
-description: Admin services call Google's REST/JSON APIs through generated `package:googleapis` discovery clients, hand-written HTTP is the exception, and only Auth retries transient failures as Node does.
+description: Admin services call Google's REST/JSON APIs through generated `package:googleapis` discovery clients, hand-written HTTP is the exception, and only Auth's Identity Toolkit calls retry transient failures as Node does.
 tags: [architecture, transport, dependencies, node-parity]
 agents_md: when-touching
 governs:
@@ -53,7 +53,7 @@ Hand-written HTTP is the exception, in six places: App Check's `v1beta` `verifyA
 
 Remote Config is raw REST for two reasons. `googleapis` has no Remote Config client. And a generated client could not do the job: reading, validating, publishing and rolling back a template need the `ETag` response header and the `If-Match` request header, and generated clients expose neither.
 
-**Only Auth retries, unlike Node.** Node's admin services share a hand-written `HttpClient` whose `defaultRetryConfig` retries HTTP 503, `ECONNRESET` and `ETIMEDOUT` with exponential backoff.[^node-retry] In `firebase_admin_sdk`, only Auth sends through `AuthRetryClient`, which retries HTTP 503 with the same limits and delays and honors `Retry-After`.[^auth-retry] It does not retry `ECONNRESET` or `ETIMEDOUT`. The other admin services have no retry layer, so a transient failure reaches the caller. Firestore has its own retries; see [Firestore retries transient errors like Node](/firestore/retries.md).
+**Only Auth's Identity Toolkit calls retry, unlike Node.** Node's admin services share a hand-written `HttpClient` whose `defaultRetryConfig` retries HTTP 503, `ECONNRESET` and `ETIMEDOUT` with exponential backoff.[^node-retry] In `firebase_admin_sdk`, only Auth's Identity Toolkit calls send through `AuthRetryClient`, which retries HTTP 503 with the same limits and delays and honors `Retry-After`.[^auth-retry] It does not retry `ECONNRESET` or `ETIMEDOUT`. Auth's `signBlob` and public-key fetches and the other admin services have no retry layer, so a transient failure reaches the caller. Firestore has its own retries; see [Firestore retries transient errors like Node](/firestore/retries.md).
 
 # Why
 
@@ -69,7 +69,7 @@ Why the other services have no retry layer isn't recorded. Ask a maintainer befo
 
 - **Must not:** add a service on hand-rolled HTTP without a maintainer decision on the transport for that product.
 - **Must not:** depend on `googleapis_beta` again.
-- **Ask first:** before adding a retry layer to admin REST calls other than Auth. Whether they should retry like Node's `defaultRetryConfig` is undecided.
+- **Ask first:** before adding a retry layer to admin REST calls. Whether they should retry like Node's `defaultRetryConfig` is undecided.
 
 # Related
 

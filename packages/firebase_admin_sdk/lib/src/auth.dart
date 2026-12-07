@@ -27,6 +27,7 @@ import 'package:http_parser/http_parser.dart';
 import 'package:meta/meta.dart';
 
 import 'app.dart';
+import 'auth/auth_retry_client.dart';
 import 'object_utils.dart';
 import 'utils/app_extension.dart';
 import 'utils/jwt.dart';
@@ -40,7 +41,6 @@ part 'auth/auth_config_tenant.dart';
 part 'auth/auth_exception.dart';
 part 'auth/auth_http_client.dart';
 part 'auth/auth_request_handler.dart';
-part 'auth/auth_retry_client.dart';
 part 'auth/base_auth.dart';
 part 'auth/identifier.dart';
 part 'auth/project_config.dart';

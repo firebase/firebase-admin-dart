@@ -12,7 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-part of '../auth.dart';
+import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
+import 'package:meta/meta.dart';
 
 /// Retries Auth requests that fail with HTTP 503, like the default retry
 /// policy of the Node.js Admin SDK (`defaultRetryConfig` in
@@ -21,6 +23,9 @@ part of '../auth.dart';
 /// A request is retried up to [maxRetries] times. The delay before a retry is
 /// the response's `Retry-After` header when it is set, otherwise 0 s, 1 s,
 /// 2 s, 4 s. A delay above [maxDelay] stops the retries and returns the 503.
+///
+/// It buffers the request body to resend it, which suits Auth's small JSON
+/// bodies but not streamed uploads.
 ///
 /// [close] does not close the inner client, which belongs to the caller.
 @internal
