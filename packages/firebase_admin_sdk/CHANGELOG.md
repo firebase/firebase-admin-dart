@@ -1,5 +1,6 @@
 ## 0.6.2-wip
 
+- Auth now retries HTTP 503 responses up to four times, waiting 0, 1, 2 and 4 seconds unless the server supplies a valid `Retry-After` header. Delays over 60 seconds stop retries.
 - Fixed `MultiFactorInfo` parsing `enrolledAt` as epoch milliseconds. Identity Toolkit returns an RFC 3339 timestamp, so every enrolled factor was dropped from `UserRecord.multiFactor` and `enrolledFactors` was always empty.
 
 ## 0.6.1
