@@ -576,15 +576,19 @@ class AuthHttpClient {
   ) {
     return _authGuard(() async {
       // Use the cached client (created once based on emulator configuration)
-      final client = await _client;
+      final client = await _retryingClient;
       final projectId = await app.getProjectId();
-      return fn(_retryUnavailable(client), projectId);
+      return fn(client, projectId);
     });
   }
 
-  /// [client], sending a request again when the Auth API answers
+  /// The cached [client], sending a request again when the Auth API answers
   /// 503 Service Unavailable, as the Node.js and Go Admin SDKs do: up to 4
   /// more times, after 0.5, 1, 2 and 4 seconds.
+  late final Future<http.Client> _retryingClient = _client.then(
+    _retryUnavailable,
+  );
+
   http.Client _retryUnavailable(http.Client client) => RetryClient(
     client,
     retries: 4,
