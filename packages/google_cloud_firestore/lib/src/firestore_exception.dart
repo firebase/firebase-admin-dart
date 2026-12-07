@@ -65,7 +65,7 @@ FirestoreClientErrorCode _httpStatusCodeToErrorCode(
     403 => FirestoreClientErrorCode.permissionDenied,
     404 => FirestoreClientErrorCode.notFound,
     409 =>
-      message.contains('Document already exists') ||
+      message.toLowerCase().contains('already exists') ||
               message.contains('ALREADY_EXISTS')
           ? FirestoreClientErrorCode.alreadyExists
           : FirestoreClientErrorCode.aborted,
