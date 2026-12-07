@@ -1,4 +1,4 @@
-## 0.6.1-wip
+## Unreleased
 
 - Auth requests are sent again when the Auth API answers 503 Service Unavailable, up to 4 more times with exponential backoff (0.5, 1, 2 and 4 seconds), as the Node.js and Go Admin SDKs do. A brief unavailability no longer fails the call.
 
