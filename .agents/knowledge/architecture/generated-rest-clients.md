@@ -1,7 +1,7 @@
 ---
 type: Decision
 title: Admin services use generated REST clients from googleapis
-description: Admin services call Google's REST/JSON APIs through generated `package:googleapis` discovery clients, hand-written HTTP is the exception, and there is no general retry layer as Node has.
+description: Admin services call Google's REST/JSON APIs through generated `package:googleapis` discovery clients, hand-written HTTP is the exception, and only Auth's Identity Toolkit calls retry transient failures as Node does.
 tags: [architecture, transport, dependencies, node-parity]
 agents_md: when-touching
 governs:
@@ -28,6 +28,10 @@ sources:
     resource: ../../../packages/firebase_admin_sdk/lib/src/remote_config/remote_config_http_client.dart
     symbol: "'If-Match'"
     title: Remote Config's hand-written REST calls
+  - id: auth-retry
+    resource: ../../../packages/firebase_admin_sdk/lib/src/auth/auth_retry_client.dart
+    symbol: class AuthRetryClient
+    title: Auth's HTTP 503 retry
   - id: node-retry
     resource: https://github.com/firebase/firebase-admin-node/blob/main/src/utils/api-request.ts
     symbol: defaultRetryConfig
@@ -49,7 +53,7 @@ Hand-written HTTP is the exception, in six places: App Check's `v1beta` `verifyA
 
 Remote Config is raw REST for two reasons. `googleapis` has no Remote Config client. And a generated client could not do the job: reading, validating, publishing and rolling back a template need the `ETag` response header and the `If-Match` request header, and generated clients expose neither.
 
-**No retry layer, unlike Node.** Node's admin services share a hand-written `HttpClient` whose `defaultRetryConfig` retries HTTP 503, `ECONNRESET` and `ETIMEDOUT` with exponential backoff.[^node-retry] `firebase_admin_sdk` has no general retry layer, so a transient failure reaches the caller. Firestore has its own retries; see [Firestore retries transient errors like Node](/firestore/retries.md).
+**Only Auth's Identity Toolkit calls retry, unlike Node.** Node's admin services share a hand-written `HttpClient` whose `defaultRetryConfig` retries HTTP 503, `ECONNRESET` and `ETIMEDOUT` with exponential backoff.[^node-retry] In `firebase_admin_sdk`, only Auth's Identity Toolkit calls send through `AuthRetryClient`, which retries HTTP 503 with the same limits and delays and honors `Retry-After`.[^auth-retry] It does not retry `ECONNRESET` or `ETIMEDOUT`. Auth's `signBlob` and public-key fetches and the other admin services have no retry layer, so a transient failure reaches the caller. Firestore has its own retries; see [Firestore retries transient errors like Node](/firestore/retries.md).
 
 # Why
 
@@ -59,7 +63,7 @@ Why REST and not gRPC isn't recorded. The likely reason (not recorded): Dart has
 
 Whether hand-written REST is the accepted pattern for APIs missing from `googleapis` is undecided; ask a maintainer. Remote Config is hand-written, but it also needs headers a generated client can't reach, so it doesn't settle the question for the products in [Firebase services Node has and Dart does not](/scope/unsupported-services.md).
 
-Why there is no retry layer isn't recorded. Ask a maintainer before changing it.
+Why the other services have no retry layer isn't recorded. Ask a maintainer before changing it.
 
 # Rules for agents
 
@@ -79,4 +83,5 @@ Why there is no retry layer isn't recorded. Ask a maintainer before changing it.
 [^messaging-generated-client]: Messaging's generated FCM v1 client
 [^app-check-rest]: App Check's hand-written `verifyAppCheckToken`
 [^remote-config-rest]: Remote Config's hand-written REST calls
+[^auth-retry]: Auth's HTTP 503 retry
 [^node-retry]: Node's `defaultRetryConfig`

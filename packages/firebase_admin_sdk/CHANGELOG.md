@@ -1,3 +1,7 @@
+## 0.6.1-wip
+
+- Identity Toolkit requests now retry on HTTP 503, like the Node.js SDK: up to 4 retries, after the `Retry-After` delay or after 0 s, 1 s, 2 s and 4 s. Before, a brief Identity Toolkit outage made calls such as `getUser` throw `auth/internal-error`.
+
 ## 0.6.0
 
 - **Breaking:** Fixed `TenantAwareAuth` not scoping Identity Toolkit v1 user management, email link, and session cookie requests to `tenantId`. These calls now target the configured tenant rather than the default project, `TenantAwareAuth.importUsers` rejects records with a mismatching `tenantId`, and `TenantAwareAuth.verifyIdToken` / `verifySessionCookie` check the tenant claim before revocation lookups.

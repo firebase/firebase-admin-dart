@@ -14,7 +14,7 @@ okf_version: "0.2"
 # Architecture
 
 * [Dart idioms win where Node's shape does not fit](architecture/dart-idioms-over-node-shapes.md) - Where a Node API shape does not fit Dart, the Dart idiom is used and the difference is written down; this concept holds the one table of those mappings.
-* [Admin services use generated REST clients from googleapis](architecture/generated-rest-clients.md) - Admin services call Google's REST/JSON APIs through generated `package:googleapis` discovery clients, hand-written HTTP is the exception, and there is no general retry layer as Node has.
+* [Admin services use generated REST clients from googleapis](architecture/generated-rest-clients.md) - Admin services call Google's REST/JSON APIs through generated `package:googleapis` discovery clients, hand-written HTTP is the exception, and only Auth's Identity Toolkit calls retry transient failures as Node does.
 * [Pooled HTTP/2 by default, HTTP/1.1 for plain-HTTP endpoints](architecture/http2-pooled-transport.md) - HTTPS traffic goes over pooled HTTP/2 connections by default, while emulators, `ssl: false` and the metadata server stay on HTTP/1.1.
 * [Port of the Node.js Admin SDK](architecture/node-port.md) - The SDK is a close port of the Node.js Admin SDK and of Node Firestore, so Node's API names, file layout, validation rules and error codes are the reference.
 * [Published as firebase_admin_sdk, owned by Google](architecture/package-name-and-ownership.md) - The package is published as `firebase_admin_sdk` from the `firebase/firebase-admin-dart` repository, no longer as `dart_firebase_admin`, and source headers name Google LLC.
