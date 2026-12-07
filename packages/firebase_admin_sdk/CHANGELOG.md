@@ -1,3 +1,7 @@
+## Unreleased
+
+- Auth requests are sent again when the Auth API answers 503 Service Unavailable, up to 4 more times with exponential backoff (0.5, 1, 2 and 4 seconds), as the Node.js and Go Admin SDKs do. A brief unavailability no longer fails the call.
+
 ## 0.6.0
 
 - **Breaking:** Fixed `TenantAwareAuth` not scoping Identity Toolkit v1 user management, email link, and session cookie requests to `tenantId`. These calls now target the configured tenant rather than the default project, `TenantAwareAuth.importUsers` rejects records with a mismatching `tenantId`, and `TenantAwareAuth.verifyIdToken` / `verifySessionCookie` check the tenant claim before revocation lookups.
