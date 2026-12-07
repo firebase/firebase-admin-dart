@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import 'package:firebase_admin_sdk/src/auth.dart';
+import 'package:firebase_admin_sdk/src/auth/auth_retry_client.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:test/test.dart';
@@ -21,10 +21,12 @@ void main() {
   group('AuthRetryClient', () {
     late List<Duration> waits;
     late List<String> bodies;
+    late List<Map<String, String>> headers;
 
     setUp(() {
       waits = [];
       bodies = [];
+      headers = [];
     });
 
     AuthRetryClient retryClient(
@@ -35,6 +37,7 @@ void main() {
       return AuthRetryClient(
         MockClient((request) async {
           bodies.add(request.body);
+          headers.add(request.headers);
           return queue.removeAt(0);
         }),
         wait: (delay) async => waits.add(delay),
@@ -115,6 +118,54 @@ void main() {
       await client.get(Uri.parse('https://example.com'));
 
       expect(waits, [const Duration(seconds: 3)]);
+    });
+
+    test(
+      'falls back to backoff when Retry-After is not a future delay',
+      () async {
+        final now = DateTime.utc(2026, 12, 2, 4, 40);
+        for (final retryAfter in [
+          '0',
+          'Wed, 02 Dec 2026 04:39:00 GMT',
+          'soon',
+        ]) {
+          waits.clear();
+          final client = retryClient([
+            http.Response('', 503, headers: {'retry-after': retryAfter}),
+            http.Response('', 503, headers: {'retry-after': retryAfter}),
+            http.Response('', 200),
+          ], now: () => now);
+
+          await client.get(Uri.parse('https://example.com'));
+
+          expect(waits, [
+            Duration.zero,
+            const Duration(seconds: 1),
+          ], reason: 'Retry-After: $retryAfter');
+        }
+      },
+    );
+
+    test('keeps the caller headers on each retry', () async {
+      final client = retryClient([
+        http.Response('', 503),
+        http.Response('', 200),
+      ]);
+
+      await client.post(
+        Uri.parse('https://example.com'),
+        headers: {
+          'content-type': 'application/json',
+          'x-goog-user-project': 'p',
+        },
+        body: '{}',
+      );
+
+      expect(headers, hasLength(2));
+      for (final sent in headers) {
+        expect(sent['content-type'], 'application/json');
+        expect(sent['x-goog-user-project'], 'p');
+      }
     });
 
     test('returns the 503 when Retry-After exceeds 60 s', () async {

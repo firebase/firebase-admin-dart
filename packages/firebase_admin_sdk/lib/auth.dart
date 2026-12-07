@@ -13,8 +13,4 @@
 // limitations under the License.
 
 export 'src/auth.dart'
-    hide
-        AuthHttpClient,
-        AuthRequestHandler,
-        AuthRetryClient,
-        authServerToClientCode;
+    hide AuthHttpClient, AuthRequestHandler, authServerToClientCode;
