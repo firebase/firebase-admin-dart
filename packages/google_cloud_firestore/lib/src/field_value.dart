@@ -424,6 +424,11 @@ void _validateUserInput(
       : ' (found in field ${path._formattedName})';
 
   switch (value) {
+    case Uint8List():
+      // Binary blobs are leaf values; match before List<Object?> because
+      // Uint8List implements List<int>.
+      break;
+
     case List<Object?>():
       value.forEachIndexed((index, element) {
         _validateUserInput(
@@ -531,7 +536,7 @@ void _validateUserInput(
 // field values (such as ServerTimestamps) are rejected. Nested arrays are also
 // rejected.
 void _validateArrayElement(int index, Object? item) {
-  if (item is List) {
+  if (item is List && item is! Uint8List) {
     throw ArgumentError.value(
       item,
       'elements[$index]',
