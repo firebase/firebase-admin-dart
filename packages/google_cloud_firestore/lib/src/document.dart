@@ -397,7 +397,7 @@ class _DocumentTransform<T> {
             '${val.methodName}() is not supported inside of array values.',
           );
         }
-      } else if (val is List<Object?>) {
+      } else if (val is List<Object?> && val is! Uint8List) {
         val.forEachIndexed((i, value) {
           // We need to verify that no array value contains a document transform
           encode(value, path._append('$i'), allowTransforms: false);

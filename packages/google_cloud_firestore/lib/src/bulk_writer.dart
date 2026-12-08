@@ -114,22 +114,31 @@ class _BulkWriterOperation {
   _BulkWriterOperation({
     required this.ref,
     required this.operationType,
+    required this.pendingWriteOp,
+    required this.byteSize,
     required this.completer,
     required this.sendFn,
+    required this.onSettled,
     required this.errorCallback,
     required this.successCallback,
   });
 
   final DocumentReference<Object?> ref;
   final String operationType;
+  final _PendingWriteOp pendingWriteOp;
+  final int byteSize;
   final Completer<WriteResult> completer;
   final void Function(_BulkWriterOperation) sendFn;
+  final void Function() onSettled;
   final bool Function(BulkWriterError) errorCallback;
   final void Function(DocumentReference<Object?>, WriteResult) successCallback;
 
   int failedAttempts = 0;
   FirestoreClientErrorCode? lastErrorCode;
   int backoffDuration = 0;
+
+  /// Whether this operation has failed at least once and is being retried.
+  bool get isRetry => backoffDuration > 0;
 
   /// Whether flush() was called when this was the last enqueued operation.
   bool flushed = false;
@@ -144,8 +153,10 @@ class _BulkWriterOperation {
       try {
         successCallback(ref, result);
         completer.complete(result);
-      } catch (error) {
-        completer.completeError(error);
+      } catch (error, stackTrace) {
+        completer.completeError(error, stackTrace);
+      } finally {
+        onSettled();
       }
     }
   }
@@ -174,11 +185,13 @@ class _BulkWriterOperation {
         _updateBackoffDuration();
       } else {
         completer.completeError(bulkWriterError);
+        onSettled();
       }
       return shouldRetry;
-    } catch (callbackError) {
+    } catch (callbackError, stackTrace) {
       // If the error callback throws, complete with that error
-      completer.completeError(callbackError);
+      completer.completeError(callbackError, stackTrace);
+      onSettled();
       return false;
     }
   }
@@ -190,22 +203,30 @@ class _BulkWriterOperation {
     } else if (backoffDuration == 0) {
       backoffDuration = ExponentialBackoff.defaultBackOffInitialDelayMs;
     } else {
-      backoffDuration =
-          (backoffDuration * ExponentialBackoff.defaultBackOffFactor).toInt();
+      backoffDuration = math.min(
+        (backoffDuration * ExponentialBackoff.defaultBackOffFactor).toInt(),
+        ExponentialBackoff.defaultBackOffMaxDelayMs,
+      );
     }
   }
 }
 
 /// A batch used by BulkWriter for committing operations.
-class _BulkCommitBatch extends WriteBatch {
-  _BulkCommitBatch(super.firestore, this._maxBatchSize) : super._();
+class _BulkCommitBatch {
+  _BulkCommitBatch(this.firestore, this._maxBatchSize)
+    : _byteSize = estimateBatchWriteRequestBaseByteSize(firestore);
 
+  final Firestore firestore;
   int _maxBatchSize;
+  int _byteSize;
   final Set<String> _docPaths = {};
   final List<_BulkWriterOperation> pendingOps = [];
 
   /// Gets the current maximum batch size.
   int get maxBatchSize => _maxBatchSize;
+
+  /// Gets the current estimated REST/JSON wire byte size of this batch.
+  int get byteSize => _byteSize;
 
   /// Checks if this batch contains a write to the given document.
   bool has(DocumentReference<Object?> documentRef) {
@@ -215,14 +236,15 @@ class _BulkCommitBatch extends WriteBatch {
   /// Returns true if the batch is full.
   bool get isFull => pendingOps.length >= _maxBatchSize;
 
-  /// Adds an operation to this batch.
-  void processOperation(_BulkWriterOperation op) {
+  /// Adds a prepared operation to this batch.
+  void addPreparedOperation(_BulkWriterOperation op) {
     assert(
       !_docPaths.contains(op.ref.path),
       'Batch should not contain writes to the same document',
     );
     _docPaths.add(op.ref.path);
     pendingOps.add(op);
+    _byteSize += op.byteSize;
   }
 
   /// Dynamically sets the maximum batch size for this batch.
@@ -247,7 +269,7 @@ class _BulkCommitBatch extends WriteBatch {
       ) async {
         final request = firestore_v1.BatchWriteRequest(
           database: firestore._formattedDatabaseName,
-          writes: _operations.map((op) => op.op()).toList(),
+          writes: [for (final op in pendingOps) op.pendingWriteOp()],
         );
 
         return api.batchWrite(request);
@@ -318,10 +340,11 @@ class _BufferedOperation {
 /// A Firestore BulkWriter that can be used to perform a large number of writes
 /// in parallel.
 ///
-/// BulkWriter automatically batches writes (maximum 20 operations per batch),
-/// sends them in parallel, and includes automatic retry logic for transient
-/// failures. Each write operation returns its own Future that resolves when
-/// that specific write completes.
+/// BulkWriter automatically batches writes (maximum 20 operations and a 10 MiB
+/// payload budget per batch; a single write larger than 10 MiB is sent in its
+/// own batch), sends them in parallel, and includes automatic retry logic for
+/// transient failures. Each write operation returns its own Future that
+/// resolves when that specific write completes.
 ///
 /// Example:
 /// ```dart
@@ -401,23 +424,25 @@ class BulkWriter {
       _rateLimiterMultiplierMillis,
       maxOpsPerSecond,
     );
+
+    _bulkCommitBatch = _BulkCommitBatch(firestore, _maxBatchSize);
   }
 
   /// The Firestore instance this BulkWriter is associated with.
   final Firestore firestore;
 
   /// Rate limiter for throttling operations.
-  late final RateLimiter _rateLimiter;
+  late RateLimiter _rateLimiter;
 
   /// The maximum number of writes that can be in a single batch.
   /// Visible for testing.
   int _maxBatchSize = _kMaxBatchSize;
 
+  /// The maximum UTF-8 REST/JSON wire byte size per batch.
+  int _maxBatchByteSize = maxBatchPayloadBytes;
+
   /// The batch currently being filled with operations.
-  late _BulkCommitBatch _bulkCommitBatch = _BulkCommitBatch(
-    firestore,
-    _maxBatchSize,
-  );
+  late _BulkCommitBatch _bulkCommitBatch;
 
   /// Represents the tail of all active BulkWriter operations.
   Future<void> _lastOperation = Future.value();
@@ -427,6 +452,12 @@ class BulkWriter {
 
   /// The number of pending operations enqueued on this BulkWriter instance.
   int _pendingOpsCount = 0;
+
+  /// Number of active `flush()` / `close()` calls waiting for pending work.
+  int _pendingFlushCount = 0;
+
+  /// Delay scheduler used for backoff and rate-limiting waits.
+  Future<void> Function(Duration) _delayFn = Future<void>.delayed;
 
   /// Buffer for operations when max pending ops is reached.
   final List<_BufferedOperation> _bufferedOperations = [];
@@ -441,18 +472,20 @@ class BulkWriter {
   /// User-provided error callback. Returns true to retry, false otherwise.
   bool Function(BulkWriterError) _errorCallback = _defaultErrorCallback;
 
-  /// Default error callback that retries UNAVAILABLE and ABORTED up to 10 times.
-  /// Also retries INTERNAL errors for delete operations.
+  /// Default error callback that retries UNAVAILABLE, ABORTED, and
+  /// RESOURCE_EXHAUSTED up to 10 times. Also retries INTERNAL errors for
+  /// delete operations.
   static bool _defaultErrorCallback(BulkWriterError error) {
     // Delete operations with INTERNAL errors should be retried.
     final isRetryableDeleteError =
         error.operationType == 'delete' &&
         error.code == FirestoreClientErrorCode.internal;
 
-    final retryableCodes = [
+    const retryableCodes = {
       FirestoreClientErrorCode.aborted,
+      FirestoreClientErrorCode.resourceExhausted,
       FirestoreClientErrorCode.unavailable,
-    ];
+    };
 
     return (retryableCodes.contains(error.code) || isRetryableDeleteError) &&
         error.failedAttempts < ExponentialBackoff.maxRetryAttempts;
@@ -476,9 +509,10 @@ class BulkWriter {
   /// Attaches an error handler listener that is run every time a BulkWriter
   /// operation fails.
   ///
-  /// BulkWriter has a default error handler that retries UNAVAILABLE and
-  /// ABORTED errors up to a maximum of 10 failed attempts. When an error
-  /// handler is specified, the default error handler will be overwritten.
+  /// BulkWriter has a default error handler that retries UNAVAILABLE, ABORTED,
+  /// and RESOURCE_EXHAUSTED errors up to a maximum of 10 failed attempts. When
+  /// an error handler is specified, the default error handler will be
+  /// overwritten.
   ///
   /// The callback should return `true` to retry the operation, or `false` to
   /// stop retrying.
@@ -523,7 +557,8 @@ class BulkWriter {
   /// ```
   Future<WriteResult> create<T>(DocumentReference<T> ref, T data) {
     _verifyNotClosed();
-    return _enqueue(ref, 'create', (batch) => batch.create(ref, data));
+    final prepared = _prepareCreateWrite(ref, data);
+    return _enqueuePrepared('create', prepared);
   }
 
   /// Delete a document from the database.
@@ -553,11 +588,8 @@ class BulkWriter {
     Precondition? precondition,
   }) {
     _verifyNotClosed();
-    return _enqueue(
-      ref,
-      'delete',
-      (batch) => batch.delete(ref, precondition: precondition),
-    );
+    final prepared = _prepareDeleteWrite(ref, precondition: precondition);
+    return _enqueuePrepared('delete', prepared);
   }
 
   /// Write to the document referred to by the provided [DocumentReference].
@@ -589,11 +621,8 @@ class BulkWriter {
     SetOptions? options,
   }) {
     _verifyNotClosed();
-    return _enqueue(
-      ref,
-      'set',
-      (batch) => batch.set(ref, data, options: options),
-    );
+    final prepared = _prepareSetWrite(ref, data, options: options);
+    return _enqueuePrepared('set', prepared);
   }
 
   /// Update fields of the document referred to by the provided
@@ -628,11 +657,8 @@ class BulkWriter {
     Precondition? precondition,
   }) {
     _verifyNotClosed();
-    return _enqueue(
-      ref,
-      'update',
-      (batch) => batch.update(ref, data, precondition: precondition),
-    );
+    final prepared = _prepareUpdateWrite(ref, data, precondition: precondition);
+    return _enqueuePrepared('update', prepared);
   }
 
   /// Commits all writes that have been enqueued up to this point in parallel.
@@ -666,7 +692,17 @@ class BulkWriter {
       _bufferedOperations.last.operation.markFlushed();
     }
 
-    return _lastOperation;
+    final flushFuture = _lastOperation;
+    if (_pendingOpsCount > 0 || _bufferedOperations.isNotEmpty) {
+      _pendingFlushCount++;
+      unawaited(
+        flushFuture.whenComplete(() {
+          _pendingFlushCount--;
+        }),
+      );
+    }
+
+    return flushFuture;
   }
 
   /// Commits all enqueued writes and marks the BulkWriter instance as closed.
@@ -692,23 +728,64 @@ class BulkWriter {
     return _closeFuture!;
   }
 
+  /// Materializes and sizes a prepared write and enqueues it onto this writer.
+  Future<WriteResult> _enqueuePrepared(
+    String operationType,
+    _PreparedWriteData prepared,
+  ) {
+    final _PendingWriteOp pendingWriteOp;
+    final int byteSize;
+    if (firestore._knownProjectId != null) {
+      final write = _materializeWrite(prepared, firestore._serializer);
+      byteSize = estimateWriteByteSize(write);
+      pendingWriteOp = () => write;
+    } else {
+      // Materialize eagerly with a conservative placeholder project ID so
+      // post-enqueue mutations to user Maps/Lists cannot corrupt queued data
+      // or bypass the byte budget, then rebind placeholder resource prefixes
+      // once async project ID discovery resolves.
+      final initialWrite = firestore._withPlaceholderProjectId(
+        _uninitializedProjectIdPlaceholder,
+        () => _materializeWrite(prepared, firestore._serializer),
+      );
+      byteSize = estimateWriteByteSize(initialWrite);
+      firestore_v1.Write? placeholderWrite = initialWrite;
+      firestore_v1.Write? boundWrite;
+      pendingWriteOp = () {
+        final existing = boundWrite;
+        if (existing != null) return existing;
+        final bound = _rebindPlaceholderProjectId(
+          placeholderWrite!,
+          firestore.projectId,
+        );
+        boundWrite = bound;
+        placeholderWrite = null;
+        return bound;
+      };
+    }
+
+    return _enqueue(prepared.ref, operationType, pendingWriteOp, byteSize);
+  }
+
   /// Enqueues a write operation and returns a Future for it.
   Future<WriteResult> _enqueue(
     DocumentReference<Object?> ref,
     String operationType,
-    void Function(_BulkCommitBatch) writeFn,
+    _PendingWriteOp pendingWriteOp,
+    int byteSize,
   ) {
     final completer = Completer<WriteResult>();
-
-    void sendOperation(_BulkWriterOperation op) {
-      _sendOperation(op, writeFn);
-    }
 
     final op = _BulkWriterOperation(
       ref: ref,
       operationType: operationType,
+      pendingWriteOp: pendingWriteOp,
+      byteSize: byteSize,
       completer: completer,
-      sendFn: sendOperation,
+      sendFn: _sendOperation,
+      onSettled: () {
+        _pendingOpsCount--;
+      },
       errorCallback: _errorCallback,
       successCallback: _successCallback,
     );
@@ -724,72 +801,57 @@ class BulkWriter {
     });
 
     // Check if we should buffer this operation
-    if (_pendingOpsCount >= _maxPendingOpCount) {
-      _bufferedOperations.add(_BufferedOperation(op, () => sendOperation(op)));
+    if (_pendingOpsCount < _maxPendingOpCount) {
+      _pendingOpsCount++;
+      _sendOperation(op);
     } else {
-      sendOperation(op);
+      _bufferedOperations.add(
+        _BufferedOperation(op, () {
+          _pendingOpsCount++;
+          _sendOperation(op);
+        }),
+      );
     }
 
-    // Chain the BulkWriter operation future with the buffer processing logic
-    // in order to ensure that it runs and that subsequent operations are
-    // enqueued before the next batch is scheduled in `_scheduleCurrentBatch()`.
-    return userFuture.then<WriteResult>(
-      (result) {
-        // Decrement pending ops count and process buffered operations on success
-        _pendingOpsCount--;
-        _processBufferedOperations();
-        return result;
-      },
-      onError: (Object err, StackTrace stackTrace) {
-        // Decrement pending ops count and process buffered operations on error
-        _pendingOpsCount--;
-        _processBufferedOperations();
-        // Re-throw to propagate the error with stack trace
-        if (err is Exception || err is Error) {
-          Error.throwWithStackTrace(err, stackTrace);
-        } else {
-          throw Exception(err.toString());
-        }
-      },
-    );
+    return userFuture;
   }
 
   /// Actually sends an operation by adding it to a batch.
-  void _sendOperation(
-    _BulkWriterOperation op,
-    void Function(_BulkCommitBatch) writeFn,
-  ) {
-    // A backoff duration greater than 0 implies that this batch is a retry.
-    // Retried writes are sent with a batch size of 10 in order to guarantee
-    // that the batch is under the 10MiB limit.
-    if (op.backoffDuration > 0) {
-      if (_bulkCommitBatch.pendingOps.length >= _kRetryMaxBatchSize) {
-        _scheduleCurrentBatch();
-      }
-      _bulkCommitBatch.setMaxBatchSize(_kRetryMaxBatchSize);
+  void _sendOperation(_BulkWriterOperation op) {
+    // Retried writes are capped at `_kRetryMaxBatchSize` (without exceeding
+    // `_maxBatchSize`) in addition to the 10 MiB payload byte budget.
+    final effectiveMaxBatchSize = op.isRetry
+        ? math.min(_maxBatchSize, _kRetryMaxBatchSize)
+        : _maxBatchSize;
+    final preAddMaxBatchSize = math.min(
+      _bulkCommitBatch.maxBatchSize,
+      effectiveMaxBatchSize,
+    );
+
+    // Flush the current batch before adding `op` if it already touches the same
+    // document, has reached the effective count cap, or is non-empty and adding
+    // `op` would exceed `_maxBatchByteSize`. An empty batch always accepts a
+    // single operation even if it exceeds `_maxBatchByteSize` (solo-op rule).
+    if (_bulkCommitBatch.has(op.ref) ||
+        _bulkCommitBatch.pendingOps.length >= preAddMaxBatchSize ||
+        (_bulkCommitBatch.pendingOps.isNotEmpty &&
+            _bulkCommitBatch.byteSize + op.byteSize > _maxBatchByteSize)) {
+      _scheduleCurrentBatch(flush: op.flushed);
     }
 
-    // If the current batch already contains this document, send it first
-    if (_bulkCommitBatch.has(op.ref)) {
-      _scheduleCurrentBatch();
+    _bulkCommitBatch.setMaxBatchSize(
+      math.min(_bulkCommitBatch.maxBatchSize, effectiveMaxBatchSize),
+    );
+
+    _bulkCommitBatch.addPreparedOperation(op);
+
+    // If the batch has hit its count or byte budget, or if flush() was called
+    // before this operation entered a batch, schedule it immediately.
+    if (_bulkCommitBatch.isFull ||
+        _bulkCommitBatch.byteSize >= _maxBatchByteSize ||
+        op.flushed) {
+      _scheduleCurrentBatch(flush: op.flushed);
     }
-
-    // Add the operation to the batch
-    writeFn(_bulkCommitBatch);
-    _bulkCommitBatch.processOperation(op);
-    _pendingOpsCount++;
-
-    // If batch is now full, send it
-    if (_bulkCommitBatch.isFull) {
-      _scheduleCurrentBatch();
-    } else if (op.flushed) {
-      // If flush() was called before this operation was enqueued into a batch,
-      // we still need to schedule it.
-      _scheduleCurrentBatch(flush: true);
-    }
-
-    // Process buffered operations if we have capacity
-    _processBufferedOperations();
   }
 
   /// Processes buffered operations if there's capacity.
@@ -822,7 +884,7 @@ class BulkWriter {
     // Apply backoff delay if needed, then send the batch
     if (backoffMsWithJitter > 0) {
       unawaited(
-        Future<void>.delayed(
+        _delayFn(
           Duration(milliseconds: backoffMsWithJitter),
         ).then((_) => _sendBatch(batchToSend, flush)),
       );
@@ -840,26 +902,32 @@ class BulkWriter {
       // We have capacity - send the batch immediately
       await batch.bulkCommit();
 
-      // If flush was requested, schedule any remaining batches
-      if (flush) {
+      // Drain buffered operations synchronously before checking flush state so
+      // newly admitted operations are scheduled when flush()/close() is waiting.
+      _processBufferedOperations();
+
+      // If flush was requested or a flush()/close() is waiting, schedule any
+      // remaining batches (such as retried or newly dequeued operations).
+      if (flush || _pendingFlushCount > 0) {
         _scheduleCurrentBatch(flush: true);
       }
     } else {
-      // We need to wait - get the delay and schedule a retry
+      // We need to wait - get the delay and schedule a retry.
       final delayMs = _rateLimiter.getNextRequestDelayMs(
         batch.pendingOps.length,
       );
 
-      if (delayMs > 0) {
-        // Schedule another attempt after the delay
+      // Reschedule whenever delayMs >= 0 (including 0ms boundaries, which
+      // previously dropped the batch). Do not reschedule when delayMs < 0
+      // (batch exceeds current limiter capacity) to avoid an unhandled
+      // AssertionError in debug mode or a 0ms spin loop in release mode.
+      if (delayMs >= 0) {
         unawaited(
-          Future<void>.delayed(
+          _delayFn(
             Duration(milliseconds: delayMs),
           ).then((_) => _sendBatch(batch, flush)),
         );
       }
-      // Note: If delayMs is -1, the request can never be fulfilled with current
-      // capacity. This shouldn't happen in practice since batch sizes are limited.
     }
   }
 
@@ -914,5 +982,28 @@ class BulkWriter {
     );
     _maxBatchSize = size;
     _bulkCommitBatch = _BulkCommitBatch(firestore, size);
+  }
+
+  /// For testing: Set max UTF-8 REST/JSON batch payload byte size.
+  @visibleForTesting
+  void setMaxBatchByteSize(int size) {
+    assert(
+      _bulkCommitBatch.pendingOps.isEmpty,
+      'Cannot change max batch byte size when there are pending operations',
+    );
+    assert(size > 0, 'Max batch byte size must be positive');
+    _maxBatchByteSize = size;
+  }
+
+  /// For testing: Override the delay scheduler used for backoff and throttling.
+  @visibleForTesting
+  void setDelayFn(Future<void> Function(Duration) delayFn) {
+    _delayFn = delayFn;
+  }
+
+  /// For testing: Override the rate limiter used for throttling.
+  @visibleForTesting
+  void setRateLimiter(RateLimiter rateLimiter) {
+    _rateLimiter = rateLimiter;
   }
 }

@@ -1,3 +1,8 @@
+## Unreleased
+
+- Enforced a 10 MiB UTF-8 REST/JSON payload byte budget per `BulkWriter` batch (on both initial and retried batches) while still sending any single write larger than 10 MiB solo, and avoided per-byte traversal when validating or inspecting `Uint8List` fields (also allowing `Uint8List` inside `FieldValue.arrayUnion()` and `FieldValue.arrayRemove()`).
+- Fixed `BulkWriter` reliability issues: writes are now validated and prepared once up front (so `toFirestore()` runs once and invalid input throws synchronously without flushing earlier batches or hanging `close()`), retried writes no longer leak pending-operation capacity or hang a waiting `flush()`/`close()`, retry batch sizes stay clamped when combined with small max batch sizes or pre-add splits, `RESOURCE_EXHAUSTED` is retried by default with max backoff clamped at 60 seconds, and zero-millisecond rate-limit waits no longer drop batches.
+
 ## 0.7.0
 
 - **Breaking:** Require Dart `^3.13.3` and update `google_cloud_firestore_v1` to `^0.6.0`, `google_cloud_protobuf` to `^0.6.0`, `google_cloud_rpc` to `^0.7.0`, and `google_cloud_type` to `^0.6.0` (migrating internal protobuf types to their `Wkt*` names).
