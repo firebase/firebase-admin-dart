@@ -1,3 +1,7 @@
+## Unreleased
+
+- Fixed `DocumentReference.get()` and `Firestore.getAll()` failing with a raw `ClientException` when a pooled connection was dropped, for example `HTTP/2 error: Connection error: Connection is being forcefully terminated` on an instance that sat idle. They now retry with backoff, as `Query.get()` and `AggregateQuery.get()` already do, and only request the documents not yet received. Reads inside a transaction are not retried.
+
 ## 0.7.0
 
 - **Breaking:** Require Dart `^3.13.3` and update `google_cloud_firestore_v1` to `^0.6.0`, `google_cloud_protobuf` to `^0.6.0`, `google_cloud_rpc` to `^0.7.0`, and `google_cloud_type` to `^0.6.0` (migrating internal protobuf types to their `Wkt*` names).
