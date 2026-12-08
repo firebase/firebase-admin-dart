@@ -163,6 +163,11 @@ class _DocumentReader<T> {
               resultCount > 0 &&
               // Don't retry permanent errors
               StatusCode.batchGetRetryCodes.contains(errorCode.statusCode),
+        // A dropped connection (see `retryOnConnectionError`). Each attempt
+        // only requests the documents still outstanding, so retrying is safe
+        // whether or not some were already received.
+        http.ClientException() =>
+          transactionId == null && transactionOptions == null,
         _ => false,
       },
       onRetry: backOffHardOnResourceExhausted,

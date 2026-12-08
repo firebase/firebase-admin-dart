@@ -15,7 +15,9 @@
 import 'package:google_cloud_firestore/google_cloud_firestore.dart';
 import 'package:google_cloud_firestore/src/firestore_http_client.dart';
 import 'package:google_cloud_firestore_v1/firestore.dart' as firestore_v1;
+import 'package:google_cloud_firestore_v1/testing.dart';
 import 'package:google_cloud_protobuf/protobuf.dart' as protobuf_v1;
+import 'package:http/http.dart' as http;
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
@@ -70,6 +72,19 @@ Stream<firestore_v1.BatchGetDocumentsResponse> _partialThenUnavailable(
 ) async* {
   yield response;
   throw FirestoreException(FirestoreClientErrorCode.unavailable);
+}
+
+final _connectionClosedError = http.ClientException(
+  'Connection closed before full header was received',
+);
+
+/// A stream that yields [response] then fails with a transport-level
+/// [http.ClientException], as if the connection dropped mid-batch.
+Stream<firestore_v1.BatchGetDocumentsResponse> _partialThenConnectionClosed(
+  firestore_v1.BatchGetDocumentsResponse response,
+) async* {
+  yield response;
+  throw _connectionClosedError;
 }
 
 void main() {
@@ -433,6 +448,104 @@ void main() {
       await expectLater(
         firestore.getAll([docA, docB]),
         throwsA(isA<FirestoreException>()),
+      );
+
+      expect(callCount, 5);
+    });
+
+    test('retries a connection dropped before any document', () async {
+      var callCount = 0;
+      when(
+        () => mockClient.v1<Stream<firestore_v1.BatchGetDocumentsResponse>>(
+          any(),
+        ),
+      ).thenAnswer((_) async {
+        callCount++;
+        if (callCount == 1) {
+          return Stream<firestore_v1.BatchGetDocumentsResponse>.error(
+            _connectionClosedError,
+          );
+        }
+        return Stream.fromIterable([
+          createFoundResponse(
+            documentPath: 'col/a',
+            fields: {'v': 1},
+            firestore: firestore,
+          ),
+        ]);
+      });
+
+      final snapshot = await firestore.doc('col/a').get();
+
+      expect(callCount, 2);
+      expect(snapshot.get('v')?.value, 1);
+    });
+
+    test('retries a connection dropped after partial progress', () async {
+      final requested = <List<String>>[];
+      when(
+        () => mockClient.v1<Stream<firestore_v1.BatchGetDocumentsResponse>>(
+          any(),
+        ),
+      ).thenAnswer((invocation) {
+        final callback =
+            invocation.positionalArguments.single
+                as Future<Stream<firestore_v1.BatchGetDocumentsResponse>>
+                Function(firestore_v1.Firestore api, String projectId);
+        final api = FakeFirestore(
+          batchGetDocuments: (request) {
+            requested.add(request.documents);
+            if (requested.length == 1) {
+              return _partialThenConnectionClosed(
+                createFoundResponse(
+                  documentPath: 'col/a',
+                  fields: {'v': 1},
+                  firestore: firestore,
+                ),
+              );
+            }
+            return Stream.fromIterable([
+              createFoundResponse(
+                documentPath: 'col/b',
+                fields: {'v': 2},
+                firestore: firestore,
+              ),
+            ]);
+          },
+        );
+        return callback(api, _unitTestProjectId);
+      });
+
+      final docA = firestore.doc('col/a');
+      final docB = firestore.doc('col/b');
+      final results = await firestore.getAll([docA, docB]);
+
+      const documents =
+          'projects/$_unitTestProjectId/databases/(default)/documents';
+      expect(requested, [
+        ['$documents/col/a', '$documents/col/b'],
+        ['$documents/col/b'],
+      ]);
+      expect(results[0].get('v')?.value, 1);
+      expect(results[1].get('v')?.value, 2);
+    });
+
+    test('gives up after repeated connection drops', () async {
+      var callCount = 0;
+      when(
+        () => mockClient.v1<Stream<firestore_v1.BatchGetDocumentsResponse>>(
+          any(),
+        ),
+      ).thenAnswer((_) async {
+        callCount++;
+        return Stream<firestore_v1.BatchGetDocumentsResponse>.error(
+          _connectionClosedError,
+        );
+      });
+
+      await expectLater(
+        firestore.doc('col/a').get(),
+        throwsA(isA<http.ClientException>()),
       );
 
       expect(callCount, 5);
