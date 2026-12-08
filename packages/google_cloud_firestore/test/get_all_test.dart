@@ -550,6 +550,30 @@ void main() {
 
       expect(callCount, 5);
     });
+
+    test('does not retry a read inside a transaction', () async {
+      // The failed transaction attempt triggers a best-effort rollback.
+      when(() => mockClient.v1<void>(any())).thenAnswer((_) async {});
+
+      var callCount = 0;
+      when(
+        () => mockClient.v1<Stream<firestore_v1.BatchGetDocumentsResponse>>(
+          any(),
+        ),
+      ).thenAnswer((_) async {
+        callCount++;
+        return Stream<firestore_v1.BatchGetDocumentsResponse>.error(
+          _connectionClosedError,
+        );
+      });
+
+      await expectLater(
+        firestore.runTransaction((tx) => tx.get(firestore.doc('col/a'))),
+        throwsA(isA<http.ClientException>()),
+      );
+
+      expect(callCount, 1);
+    });
   });
 
   group('Firestore.getAll() Integration Tests', () {
