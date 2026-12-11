@@ -1,3 +1,7 @@
+## 0.6.1-wip
+
+- Widen `google_cloud_firestore` dependency constraint to `>=0.5.4 <0.8.0`.
+
 ## 0.6.0
 
 - **Breaking:** Fixed `TenantAwareAuth` not scoping Identity Toolkit v1 user management, email link, and session cookie requests to `tenantId`. These calls now target the configured tenant rather than the default project, `TenantAwareAuth.importUsers` rejects records with a mismatching `tenantId`, and `TenantAwareAuth.verifyIdToken` / `verifySessionCookie` check the tenant claim before revocation lookups.

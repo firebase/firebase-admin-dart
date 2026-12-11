@@ -2,7 +2,7 @@ name: firebase_admin_sdk_workspace
 publish_to: none
 
 environment:
-  sdk: ^3.9.0
+  sdk: ^3.13.3
 
 dev_dependencies:
   dart_flutter_team_lints: ^3.0.0

@@ -132,14 +132,13 @@ class EmulatorClient extends BaseClient implements googleapis_auth.AuthClient {
 /// those requests need a transport of their own.
 @internal
 class Http2WithHttp1FallbackClient extends BaseClient {
-  Http2WithHttp1FallbackClient({Http2Client? http2, Client? http1})
+  Http2WithHttp1FallbackClient({Http2Client? http2, this._http1})
     : _http2 =
           http2 ??
           Http2Client(
             maxStreamsPerConnection: _maxStreamsPerConnection,
             maxIdleConnections: _maxIdleConnections,
-          ),
-      _http1 = http1;
+          );
 
   /// Streams multiplexed onto one HTTP/2 connection before another is dialed.
   ///
@@ -184,10 +183,9 @@ class Http2WithHttp1FallbackClient extends BaseClient {
 class FirestoreHttpClient {
   FirestoreHttpClient({
     required this.credential,
-    required Settings settings,
+    required this._settings,
     @visibleForTesting Future<String> Function()? computeProjectId,
-  }) : _settings = settings,
-       _computeProjectId = computeProjectId ?? google_cloud.computeProjectId;
+  }) : _computeProjectId = computeProjectId ?? google_cloud.computeProjectId;
 
   final Credential credential;
   final Settings _settings;

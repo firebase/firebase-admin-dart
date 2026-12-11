@@ -267,7 +267,7 @@ class ReadOnlyTransactionOptions extends TransactionOptions {
   ///
   /// [readTime] Reads documents at the given time. This may not be older than
   /// 270 seconds.
-  ReadOnlyTransactionOptions({Timestamp? readTime}) : _readTime = readTime;
+  ReadOnlyTransactionOptions({this._readTime});
 
   @override
   bool readOnly = true;
@@ -287,8 +287,7 @@ class ReadWriteTransactionOptions extends TransactionOptions {
   ///
   /// [maxAttempts] The maximum number of attempts for this transaction.
   /// Defaults to 5.
-  ReadWriteTransactionOptions({int maxAttempts = 5})
-    : _maxAttempts = maxAttempts;
+  ReadWriteTransactionOptions({this._maxAttempts = 5});
 
   final int _maxAttempts;
 

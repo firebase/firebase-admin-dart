@@ -114,11 +114,11 @@ class ExplainStats {
       return const ExplainStats._(typeName: null, text: null, raw: null);
     }
 
-    final isText = data.isType(protobuf_v1.StringValue.fullyQualifiedName);
+    final isText = data.isType(protobuf_v1.WktStringValue.fullyQualifiedName);
     return ExplainStats._(
       typeName: data.typeName,
       text: isText
-          ? data.unpackFrom(protobuf_v1.StringValue.fromJson).value
+          ? data.unpackFrom(protobuf_v1.WktStringValue.fromJson).value
           : null,
       raw: Map.unmodifiable(data.json),
     );

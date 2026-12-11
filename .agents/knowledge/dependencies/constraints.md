@@ -14,9 +14,9 @@ sources:
     resource: ../../../packages/firebase_admin_sdk/pubspec.yaml
     symbol: "google_cloud_firestore: '>="
     title: An explicit range in `firebase_admin_sdk`'s pubspec
-  - id: firestore-rpc-range
+  - id: firestore-cloud-range
     resource: ../../../packages/google_cloud_firestore/pubspec.yaml
-    symbol: "google_cloud_rpc: '>="
+    symbol: "google_cloud: '>="
     title: An explicit range in `google_cloud_firestore`'s pubspec
   - id: firestore-protobuf-caret
     resource: ../../../packages/google_cloud_firestore/pubspec.yaml
@@ -61,7 +61,7 @@ sources:
 - Enforced by (constraint style): nothing; review only. No CI job runs `dart pub downgrade`, so lower bounds are untested.
 - Enforced by (flutter workspaces and firebase_functions): nothing; review only. No CI job resolves the packages together with Flutter.
 - Enforced by (minimum Dart SDK): the `lint` job, `name: Lint (Dart` in `.github/workflows/build.yml`, whose matrix analyzes `firebase_admin_sdk` on the floor.[^lint-job] Nothing runs the tests on it.
-- Ranges widened across breaking releases: `'>=a <b'` constraints such as `google_cloud_firestore: '>=` in `packages/firebase_admin_sdk/pubspec.yaml`[^admin-firestore-range] and `google_cloud_rpc: '>=` in `packages/google_cloud_firestore/pubspec.yaml`.[^firestore-rpc-range]
+- Ranges widened across breaking releases: `'>=a <b'` constraints such as `google_cloud_firestore: '>=` in `packages/firebase_admin_sdk/pubspec.yaml`[^admin-firestore-range] and `google_cloud: '>=` in `packages/google_cloud_firestore/pubspec.yaml`.[^firestore-cloud-range]
 - Caret constraints, the default, also on some 0.x Google Cloud packages: `google_cloud_protobuf: ^` in `packages/google_cloud_firestore/pubspec.yaml`.[^firestore-protobuf-caret]
 - The `meta` lower bound held at what Flutter stable pins: `meta:` in `packages/firebase_admin_sdk/pubspec.yaml`[^admin-meta] and `packages/google_cloud_firestore/pubspec.yaml`.[^firestore-meta]
 - The floor: `environment:` `sdk:` in every pubspec, such as the root `pubspec.yaml` and `packages/firebase_admin_sdk/pubspec.yaml`.[^root-pubspec][^admin-pubspec]
@@ -132,7 +132,7 @@ The maintainers' stated reasons:
 - [Lints, analysis and formatting](/ci/lint-and-format.md)
 
 [^admin-firestore-range]: `firebase_admin_sdk`'s pubspec
-[^firestore-rpc-range]: `google_cloud_firestore`'s pubspec
+[^firestore-cloud-range]: `google_cloud_firestore`'s pubspec
 [^firestore-protobuf-caret]: The `google_cloud_protobuf` caret in `google_cloud_firestore`'s pubspec
 [^admin-meta]: `meta` in `firebase_admin_sdk`'s pubspec
 [^firestore-meta]: `meta` in `google_cloud_firestore`'s pubspec

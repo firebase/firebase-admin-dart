@@ -18,10 +18,9 @@ part of '../firestore.dart';
 interface class DocumentReference<T> implements _Serializable {
   const DocumentReference._({
     required this.firestore,
-    required _ResourcePath path,
-    required _FirestoreDataConverter<T> converter,
-  }) : _converter = converter,
-       _path = path;
+    required this._path,
+    required this._converter,
+  });
 
   final _ResourcePath _path;
   final _FirestoreDataConverter<T> _converter;
