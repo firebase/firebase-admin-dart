@@ -77,6 +77,7 @@ part 'types.dart';
 part 'util.dart';
 part 'validate.dart';
 part 'write_batch.dart';
+part 'write_size.dart';
 
 /// Settings used to configure a Firestore instance.
 ///
@@ -352,11 +353,13 @@ class Firestore {
   @visibleForTesting
   Serializer get serializer => _serializer;
 
+  String? _placeholderProjectId;
+
   /// Returns the project ID for this Firestore instance.
   ///
   /// Throws if the project ID has not been discovered yet.
   String get projectId {
-    final known = _knownProjectId;
+    final known = _knownProjectId ?? _placeholderProjectId;
     if (known != null) return known;
 
     throw StateError(
@@ -377,6 +380,18 @@ class Firestore {
     return _firestoreClient.cachedProjectId ??
         _settings.projectId ??
         _firestoreClient.getProjectId();
+  }
+
+  /// Runs [fn] with [placeholder] exposed via [projectId] when [_knownProjectId]
+  /// is not yet known, without affecting [_knownProjectId] or [toJSON].
+  T _withPlaceholderProjectId<T>(String placeholder, T Function() fn) {
+    final previous = _placeholderProjectId;
+    _placeholderProjectId = placeholder;
+    try {
+      return fn();
+    } finally {
+      _placeholderProjectId = previous;
+    }
   }
 
   /// Resolves the project ID before code that builds resource names
@@ -655,10 +670,11 @@ class Firestore {
   /// Creates a [BulkWriter] instance for performing a large number of writes
   /// in parallel.
   ///
-  /// BulkWriter automatically batches writes (maximum 20 operations per batch),
-  /// sends them in parallel, and includes automatic retry logic for transient
-  /// failures. Each write operation returns its own Future that resolves when
-  /// that specific write completes.
+  /// BulkWriter automatically batches writes (maximum 20 operations and a 10 MiB
+  /// payload budget per batch; a single write larger than 10 MiB is sent in its
+  /// own batch), sends them in parallel, and includes automatic retry logic for
+  /// transient failures. Each write operation returns its own Future that
+  /// resolves when that specific write completes.
   ///
   /// The [options] parameter allows you to configure rate limiting and throttling:
   /// - Default (no options): 500 ops/sec initial, 10,000 ops/sec max

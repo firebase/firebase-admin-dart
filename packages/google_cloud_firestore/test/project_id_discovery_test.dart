@@ -18,10 +18,13 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:google_cloud_firestore/google_cloud_firestore.dart';
+import 'package:google_cloud_firestore/src/firestore.dart'
+    show maxBatchPayloadBytes;
 import 'package:google_cloud_firestore/src/firestore_http_client.dart';
 import 'package:google_cloud_firestore_v1/firestore.dart' as firestore_v1;
 import 'package:google_cloud_firestore_v1/testing.dart';
 import 'package:google_cloud_protobuf/protobuf.dart' as protobuf_v1;
+import 'package:google_cloud_rpc/rpc.dart' as rpc;
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
@@ -455,6 +458,340 @@ void main() {
       expect(sent!.database, _database);
       expect(sent!.writes.single.delete, '$_documents/col/doc');
     });
+
+    test(
+      'BulkWriter enqueues DocumentReference fields before discovery without leaking placeholder projectId',
+      () async {
+        final discovery = Completer<String>();
+        when(
+          () => client.resolveProjectId(),
+        ).thenAnswer((_) => discovery.future.then((id) => resolved = id));
+
+        firestore_v1.BatchWriteRequest? sent;
+        stubApi<firestore_v1.BatchWriteResponse>(
+          FakeFirestore(
+            batchWrite: (request) async {
+              sent = request;
+              return firestore_v1.BatchWriteResponse(
+                writeResults: [
+                  for (var i = 0; i < request.writes.length; i++)
+                    firestore_v1.WriteResult(
+                      updateTime: protobuf_v1.Timestamp(seconds: 1),
+                    ),
+                ],
+                status: [
+                  for (var i = 0; i < request.writes.length; i++)
+                    rpc.Status(code: 0),
+                ],
+              );
+            },
+          ),
+        );
+
+        final otherFirestore = Firestore(
+          settings: const Settings(projectId: 'other-known-project'),
+        );
+        final writer = firestore.bulkWriter(
+          const BulkWriterOptions(throttling: DisabledThrottling()),
+        );
+        final w1 = writer.set(firestore.doc('col/a'), {
+          'target': firestore.doc('col/b'),
+          'otherRef': otherFirestore.doc('col/ext'),
+          'nested': {
+            'arr': [firestore.doc('col/arr-ref')],
+          },
+          'literal':
+              'projects/${'x' * 64}/databases/(default)/documents/untouched',
+          'unionRefs': FieldValue.arrayUnion([firestore.doc('col/u-ref')]),
+          'removeRefs': FieldValue.arrayRemove([firestore.doc('col/r-ref')]),
+          'count': const FieldValue.increment(3),
+          'updatedAt': FieldValue.serverTimestamp,
+        });
+        final w2 = writer.update(firestore.doc('col/c'), {
+          FieldPath(const ['link']): firestore.doc('col/d'),
+        });
+        final w3 = writer.delete(firestore.doc('col/del'));
+
+        // Placeholder project ID used during sizing must never leak.
+        expect(() => firestore.projectId, throwsStateError);
+        expect(firestore.toJSON()['projectId'], isNull);
+
+        final closeFuture = writer.close();
+        discovery.complete(_projectId);
+        await closeFuture;
+        await Future.wait([w1, w2, w3]);
+
+        expect(sent!.database, _database);
+        expect(sent!.writes, hasLength(3));
+        final docA = sent!.writes[0].update!;
+        expect(docA.name, '$_documents/col/a');
+        expect(docA.fields['target']!.referenceValue, '$_documents/col/b');
+        expect(
+          docA.fields['otherRef']!.referenceValue,
+          'projects/other-known-project/databases/(default)/documents/col/ext',
+        );
+        expect(
+          docA
+              .fields['nested']!
+              .mapValue!
+              .fields['arr']!
+              .arrayValue!
+              .values
+              .single
+              .referenceValue,
+          '$_documents/col/arr-ref',
+        );
+        // Literal string values must never be rewritten during rebinding.
+        expect(
+          docA.fields['literal']!.stringValue,
+          'projects/${'x' * 64}/databases/(default)/documents/untouched',
+        );
+        expect(
+          sent!
+              .writes[0]
+              .updateTransforms[0]
+              .appendMissingElements!
+              .values
+              .single
+              .referenceValue,
+          '$_documents/col/u-ref',
+        );
+        expect(
+          sent!
+              .writes[0]
+              .updateTransforms[1]
+              .removeAllFromArray!
+              .values
+              .single
+              .referenceValue,
+          '$_documents/col/r-ref',
+        );
+        expect(sent!.writes[0].updateTransforms[2].increment!.integerValue, 3);
+        expect(
+          sent!.writes[0].updateTransforms[3].setToServerValue,
+          firestore_v1.DocumentTransform_FieldTransform_ServerValue.requestTime,
+        );
+        expect(sent!.writes[1].update!.name, '$_documents/col/c');
+        expect(
+          sent!.writes[1].update!.fields['link']!.referenceValue,
+          '$_documents/col/d',
+        );
+        expect(sent!.writes[2].delete, '$_documents/col/del');
+      },
+    );
+
+    test(
+      'BulkWriter retry reuses materialized write after lazy projectId discovery',
+      () async {
+        final sentRequests = <firestore_v1.BatchWriteRequest>[];
+        var attempts = 0;
+        stubApi<firestore_v1.BatchWriteResponse>(
+          FakeFirestore(
+            batchWrite: (request) async {
+              sentRequests.add(request);
+              attempts++;
+              if (attempts == 1) {
+                return firestore_v1.BatchWriteResponse(
+                  writeResults: [firestore_v1.WriteResult()],
+                  status: [rpc.Status(code: StatusCode.aborted.value)],
+                );
+              }
+              return firestore_v1.BatchWriteResponse(
+                writeResults: [
+                  firestore_v1.WriteResult(
+                    updateTime: protobuf_v1.Timestamp(seconds: 1),
+                  ),
+                ],
+                status: [rpc.Status(code: 0)],
+              );
+            },
+          ),
+        );
+
+        var toFirestoreCalls = 0;
+        final ref = firestore
+            .doc('col/lazy-retry')
+            .withConverter<String>(
+              fromFirestore: (_) => '',
+              toFirestore: (value) {
+                toFirestoreCalls++;
+                return <String, Object?>{
+                  'val': value,
+                  'ref': firestore.doc('col/target'),
+                };
+              },
+            );
+
+        final writer = firestore.bulkWriter(
+          const BulkWriterOptions(throttling: DisabledThrottling()),
+        )..setDelayFn((_) async {});
+        final writeFuture = writer.set(ref, 'hello');
+        await writer.close();
+        await writeFuture;
+
+        expect(toFirestoreCalls, 1);
+        expect(sentRequests, hasLength(2));
+        expect(
+          identical(
+            sentRequests[0].writes.single,
+            sentRequests[1].writes.single,
+          ),
+          isTrue,
+        );
+        expect(
+          sentRequests[1].writes.single.update!.fields['ref']!.referenceValue,
+          '$_documents/col/target',
+        );
+      },
+    );
+
+    test(
+      'BulkWriter enforces 10 MiB REST/JSON byte budget before projectId resolves',
+      () async {
+        final discovery = Completer<String>();
+        when(
+          () => client.resolveProjectId(),
+        ).thenAnswer((_) => discovery.future.then((id) => resolved = id));
+
+        final sentRequests = <firestore_v1.BatchWriteRequest>[];
+        stubApi<firestore_v1.BatchWriteResponse>(
+          FakeFirestore(
+            batchWrite: (request) async {
+              sentRequests.add(request);
+              return firestore_v1.BatchWriteResponse(
+                writeResults: [
+                  for (var i = 0; i < request.writes.length; i++)
+                    firestore_v1.WriteResult(
+                      updateTime: protobuf_v1.Timestamp(seconds: 1),
+                    ),
+                ],
+                status: [
+                  for (var i = 0; i < request.writes.length; i++)
+                    rpc.Status(code: 0),
+                ],
+              );
+            },
+          ),
+        );
+
+        final writer = firestore.bulkWriter(
+          const BulkWriterOptions(throttling: DisabledThrottling()),
+        );
+        final sixMiB = Uint8List(6 * 1024 * 1024);
+        final w1 = writer.set(firestore.doc('col/big-1'), {'blob': sixMiB});
+        final w2 = writer.set(firestore.doc('col/big-2'), {'blob': sixMiB});
+
+        expect(() => firestore.projectId, throwsStateError);
+
+        final closeFuture = writer.close();
+        discovery.complete(_projectId);
+        await closeFuture;
+        await Future.wait([w1, w2]);
+
+        expect(sentRequests.map((r) => r.writes.length).toList(), [1, 1]);
+        for (final req in sentRequests) {
+          expect(req.database, _database);
+          expect(
+            utf8.encode(jsonEncode(req.toJson())).length,
+            lessThanOrEqualTo(maxBatchPayloadBytes),
+          );
+        }
+      },
+    );
+
+    test(
+      'BulkWriter snapshots mutable Map/List eagerly before projectId discovery so mutations cannot corrupt payloads or bypass 10 MiB budget',
+      () async {
+        final discovery = Completer<String>();
+        when(
+          () => client.resolveProjectId(),
+        ).thenAnswer((_) => discovery.future.then((id) => resolved = id));
+
+        final sentRequests = <firestore_v1.BatchWriteRequest>[];
+        stubApi<firestore_v1.BatchWriteResponse>(
+          FakeFirestore(
+            batchWrite: (request) async {
+              sentRequests.add(request);
+              return firestore_v1.BatchWriteResponse(
+                writeResults: [
+                  for (var i = 0; i < request.writes.length; i++)
+                    firestore_v1.WriteResult(
+                      updateTime: protobuf_v1.Timestamp(seconds: 1),
+                    ),
+                ],
+                status: [
+                  for (var i = 0; i < request.writes.length; i++)
+                    rpc.Status(code: 0),
+                ],
+              );
+            },
+          ),
+        );
+
+        final writer = firestore.bulkWriter(
+          const BulkWriterOptions(throttling: DisabledThrottling()),
+        );
+        final items = <Object?>['initial'];
+        final row = <String, Object?>{
+          'text': 'small',
+          'items': items,
+          'ref': firestore.doc('col/target'),
+        };
+
+        final w1 = writer.set(firestore.doc('col/doc-1'), row);
+        // Mutate the reused Map and List aggressively (growing past 8 MiB)
+        // immediately after enqueueing doc-1, before discovery completes.
+        row['text'] = 'mutated';
+        items.add('x' * (8 * 1024 * 1024));
+        row['huge'] = 'y' * (8 * 1024 * 1024);
+
+        final w2 = writer.set(firestore.doc('col/doc-2'), {'ok': true});
+
+        final closeFuture = writer.close();
+        discovery.complete(_projectId);
+        await closeFuture;
+        await Future.wait([w1, w2]);
+
+        expect(sentRequests, hasLength(1));
+        expect(sentRequests.single.writes, hasLength(2));
+        expect(
+          utf8.encode(jsonEncode(sentRequests.single.toJson())).length,
+          lessThanOrEqualTo(maxBatchPayloadBytes),
+        );
+
+        final doc1Fields = sentRequests.single.writes[0].update!.fields;
+        expect(doc1Fields['text']!.stringValue, 'small');
+        expect(
+          doc1Fields['items']!.arrayValue!.values.map((v) => v.stringValue),
+          ['initial'],
+        );
+        expect(doc1Fields['ref']!.referenceValue, '$_documents/col/target');
+        expect(doc1Fields.containsKey('huge'), isFalse);
+      },
+    );
+
+    test(
+      'BulkWriter restores placeholder projectId when synchronous serialization throws before discovery',
+      () {
+        final writer = firestore.bulkWriter(
+          const BulkWriterOptions(throttling: DisabledThrottling()),
+        );
+
+        // Non-String map keys pass _validateUserInput and fail inside
+        // _materializeWrite (within _withPlaceholderProjectId).
+        expect(
+          () => writer.set(firestore.doc('col/bad-key'), {
+            'm': <Object, Object>{1: 'a'},
+          }),
+          throwsA(isA<TypeError>()),
+        );
+
+        // _withPlaceholderProjectId's finally block must restore null.
+        expect(() => firestore.projectId, throwsStateError);
+        expect(firestore.toJSON()['projectId'], isNull);
+        expect(writer.pendingOperationsCount, 0);
+      },
+    );
   });
 
   group('project ID already known', () {
