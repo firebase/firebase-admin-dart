@@ -100,7 +100,7 @@ void main() {
 
       test('handles single-page response (no pagination)', () async {
         final mockApi = FakeFirestore(
-          partitionQuery: (request) async {
+          partitionQuery: (request, {retry, timeout}) async {
             return firestore_v1.PartitionQueryResponse(
               partitions: [
                 firestore_v1.Cursor(
@@ -150,7 +150,7 @@ void main() {
         var callCount = 0;
 
         final mockApi = FakeFirestore(
-          partitionQuery: (request) async {
+          partitionQuery: (request, {retry, timeout}) async {
             callCount++;
 
             if (callCount == 1) {
@@ -243,7 +243,7 @@ void main() {
 
       test('handles empty string nextPageToken correctly', () async {
         final mockApi = FakeFirestore(
-          partitionQuery: (request) async {
+          partitionQuery: (request, {retry, timeout}) async {
             return firestore_v1.PartitionQueryResponse(
               partitions: [
                 firestore_v1.Cursor(
@@ -283,7 +283,7 @@ void main() {
 
       test('handles null partitions in response', () async {
         final mockApi = FakeFirestore(
-          partitionQuery: (request) async {
+          partitionQuery: (request, {retry, timeout}) async {
             return firestore_v1.PartitionQueryResponse();
           },
         );
@@ -313,7 +313,7 @@ void main() {
 
       test('handles partitions with null values', () async {
         final mockApi = FakeFirestore(
-          partitionQuery: (request) async {
+          partitionQuery: (request, {retry, timeout}) async {
             return firestore_v1.PartitionQueryResponse(
               partitions: [
                 firestore_v1.Cursor(), // Null values
@@ -356,7 +356,7 @@ void main() {
         var callCount = 0;
 
         final mockApi = FakeFirestore(
-          partitionQuery: (request) async {
+          partitionQuery: (request, {retry, timeout}) async {
             callCount++;
 
             if (callCount == 1) {

@@ -129,8 +129,8 @@ void main() {
             'foo': firestore_v1.Value(stringValue: 'value'),
             'bar': firestore_v1.Value(integerValue: 42),
           },
-          createTime: protobuf_v1.Timestamp(seconds: 1, nanos: 2000000),
-          updateTime: protobuf_v1.Timestamp(seconds: 3, nanos: 4000),
+          createTime: protobuf_v1.WktTimestamp(seconds: 1, nanos: 2000000),
+          updateTime: protobuf_v1.WktTimestamp(seconds: 3, nanos: 4000),
         ),
         // This should be the bundle read time.
         Timestamp(seconds: 1577840405, nanoseconds: 6),
@@ -144,8 +144,8 @@ void main() {
             'foo': firestore_v1.Value(stringValue: 'value'),
             'bar': firestore_v1.Value(integerValue: -42),
           },
-          createTime: protobuf_v1.Timestamp(seconds: 1, nanos: 2000000),
-          updateTime: protobuf_v1.Timestamp(seconds: 3, nanos: 4000),
+          createTime: protobuf_v1.WktTimestamp(seconds: 1, nanos: 2000000),
+          updateTime: protobuf_v1.WktTimestamp(seconds: 3, nanos: 4000),
         ),
         Timestamp(seconds: 5, nanoseconds: 6),
       );
@@ -187,8 +187,11 @@ void main() {
                 firestore_v1.Document(
                   name: '$databaseRoot/documents/collectionId/doc1',
                   fields: {'foo': firestore_v1.Value(stringValue: 'value')},
-                  createTime: protobuf_v1.Timestamp(seconds: 1, nanos: 2000000),
-                  updateTime: protobuf_v1.Timestamp(seconds: 3, nanos: 4000),
+                  createTime: protobuf_v1.WktTimestamp(
+                    seconds: 1,
+                    nanos: 2000000,
+                  ),
+                  updateTime: protobuf_v1.WktTimestamp(seconds: 3, nanos: 4000),
                 ),
                 Timestamp(seconds: 1577840405, nanoseconds: 6),
               )
@@ -244,8 +247,8 @@ void main() {
             'foo': firestore_v1.Value(stringValue: 'value'),
             'bar': firestore_v1.Value(integerValue: 42),
           },
-          createTime: protobuf_v1.Timestamp(seconds: 1, nanos: 2000000),
-          updateTime: protobuf_v1.Timestamp(seconds: 3, nanos: 4000),
+          createTime: protobuf_v1.WktTimestamp(seconds: 1, nanos: 2000000),
+          updateTime: protobuf_v1.WktTimestamp(seconds: 3, nanos: 4000),
         ),
         Timestamp(seconds: 1577840405, nanoseconds: 6),
       );
@@ -285,8 +288,8 @@ void main() {
             'foo': firestore_v1.Value(stringValue: 'value'),
             'bar': firestore_v1.Value(integerValue: -42),
           },
-          createTime: protobuf_v1.Timestamp(seconds: 1, nanos: 2000000),
-          updateTime: protobuf_v1.Timestamp(seconds: 3, nanos: 4000),
+          createTime: protobuf_v1.WktTimestamp(seconds: 1, nanos: 2000000),
+          updateTime: protobuf_v1.WktTimestamp(seconds: 3, nanos: 4000),
         ),
         Timestamp(seconds: 5, nanoseconds: 6),
       );
@@ -330,8 +333,8 @@ void main() {
             'foo': firestore_v1.Value(stringValue: 'value'),
             'bar': firestore_v1.Value(integerValue: 42),
           },
-          createTime: protobuf_v1.Timestamp(seconds: 1, nanos: 2000000),
-          updateTime: protobuf_v1.Timestamp(seconds: 3, nanos: 4000),
+          createTime: protobuf_v1.WktTimestamp(seconds: 1, nanos: 2000000),
+          updateTime: protobuf_v1.WktTimestamp(seconds: 3, nanos: 4000),
         ),
         Timestamp(seconds: 1577840405, nanoseconds: 6),
       );
@@ -344,8 +347,8 @@ void main() {
             'foo': firestore_v1.Value(stringValue: 'value'),
             'bar': firestore_v1.Value(integerValue: -42),
           },
-          createTime: protobuf_v1.Timestamp(seconds: 1, nanos: 2000000),
-          updateTime: protobuf_v1.Timestamp(seconds: 3, nanos: 4000),
+          createTime: protobuf_v1.WktTimestamp(seconds: 1, nanos: 2000000),
+          updateTime: protobuf_v1.WktTimestamp(seconds: 3, nanos: 4000),
         ),
         Timestamp(seconds: 5, nanoseconds: 6),
       );

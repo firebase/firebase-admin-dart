@@ -33,7 +33,7 @@ const _documents = '$_database/documents';
 
 firestore_v1.CommitResponse _commitResponse() => firestore_v1.CommitResponse(
   writeResults: [firestore_v1.WriteResult()],
-  commitTime: protobuf_v1.Timestamp(seconds: 1),
+  commitTime: protobuf_v1.WktTimestamp(seconds: 1),
 );
 
 void main() {
@@ -73,7 +73,7 @@ void main() {
       firestore_v1.CommitRequest? sent;
       stubApi<firestore_v1.CommitResponse>(
         FakeFirestore(
-          commit: (request) async {
+          commit: (request, {retry, timeout}) async {
             sent = request;
             return _commitResponse();
           },
@@ -93,7 +93,7 @@ void main() {
         firestore_v1.CommitRequest? sent;
         stubApi<firestore_v1.CommitResponse>(
           FakeFirestore(
-            commit: (request) async {
+            commit: (request, {retry, timeout}) async {
               sent = request;
               return _commitResponse();
             },
@@ -115,12 +115,12 @@ void main() {
       firestore_v1.BatchGetDocumentsRequest? sent;
       stubApi<Stream<firestore_v1.BatchGetDocumentsResponse>>(
         FakeFirestore(
-          batchGetDocuments: (request) {
+          batchGetDocuments: (request, {retry, timeout, streamWaitTimeout}) {
             sent = request;
             return Stream.value(
               firestore_v1.BatchGetDocumentsResponse(
                 missing: '$_documents/col/doc',
-                readTime: protobuf_v1.Timestamp(seconds: 1),
+                readTime: protobuf_v1.WktTimestamp(seconds: 1),
               ),
             );
           },
@@ -138,11 +138,11 @@ void main() {
       firestore_v1.RunQueryRequest? sent;
       stubApi<Stream<firestore_v1.RunQueryResponse>>(
         FakeFirestore(
-          runQuery: (request) {
+          runQuery: (request, {retry, timeout, streamWaitTimeout}) {
             sent = request;
             return Stream.value(
               firestore_v1.RunQueryResponse(
-                readTime: protobuf_v1.Timestamp(seconds: 1),
+                readTime: protobuf_v1.WktTimestamp(seconds: 1),
               ),
             );
           },
@@ -160,18 +160,19 @@ void main() {
         firestore_v1.RunAggregationQueryRequest? sent;
         stubApi<Stream<firestore_v1.RunAggregationQueryResponse>>(
           FakeFirestore(
-            runAggregationQuery: (request) {
-              sent = request;
-              return Stream.value(
-                firestore_v1.RunAggregationQueryResponse(
-                  result: firestore_v1.AggregationResult(
-                    aggregateFields: {
-                      'count': firestore_v1.Value(integerValue: 3),
-                    },
-                  ),
-                ),
-              );
-            },
+            runAggregationQuery:
+                (request, {retry, timeout, streamWaitTimeout}) {
+                  sent = request;
+                  return Stream.value(
+                    firestore_v1.RunAggregationQueryResponse(
+                      result: firestore_v1.AggregationResult(
+                        aggregateFields: {
+                          'count': firestore_v1.Value(integerValue: 3),
+                        },
+                      ),
+                    ),
+                  );
+                },
           ),
         );
 
@@ -188,7 +189,7 @@ void main() {
         firestore_v1.PartitionQueryRequest? sent;
         stubApi<firestore_v1.PartitionQueryResponse>(
           FakeFirestore(
-            partitionQuery: (request) async {
+            partitionQuery: (request, {retry, timeout}) async {
               sent = request;
               return firestore_v1.PartitionQueryResponse();
             },
@@ -207,16 +208,17 @@ void main() {
         firestore_v1.RunAggregationQueryRequest? sent;
         stubApi<Stream<firestore_v1.RunAggregationQueryResponse>>(
           FakeFirestore(
-            runAggregationQuery: (request) {
-              sent = request;
-              return Stream.value(
-                firestore_v1.RunAggregationQueryResponse(
-                  explainMetrics: firestore_v1.ExplainMetrics(
-                    planSummary: firestore_v1.PlanSummary(),
-                  ),
-                ),
-              );
-            },
+            runAggregationQuery:
+                (request, {retry, timeout, streamWaitTimeout}) {
+                  sent = request;
+                  return Stream.value(
+                    firestore_v1.RunAggregationQueryResponse(
+                      explainMetrics: firestore_v1.ExplainMetrics(
+                        planSummary: firestore_v1.PlanSummary(),
+                      ),
+                    ),
+                  );
+                },
           ),
         );
 
@@ -230,17 +232,17 @@ void main() {
       firestore_v1.BatchGetDocumentsRequest? read;
       firestore_v1.CommitRequest? committed;
       final api = FakeFirestore(
-        batchGetDocuments: (request) {
+        batchGetDocuments: (request, {retry, timeout, streamWaitTimeout}) {
           read = request;
           return Stream.value(
             firestore_v1.BatchGetDocumentsResponse(
               transaction: Uint8List.fromList([1, 2, 3]),
               missing: '$_documents/col/doc',
-              readTime: protobuf_v1.Timestamp(seconds: 1),
+              readTime: protobuf_v1.WktTimestamp(seconds: 1),
             ),
           );
         },
-        commit: (request) async {
+        commit: (request, {retry, timeout}) async {
           committed = request;
           return _commitResponse();
         },
@@ -263,7 +265,7 @@ void main() {
       firestore_v1.ExecutePipelineRequest? sent;
       stubApi<Stream<firestore_v1.ExecutePipelineResponse>>(
         FakeFirestore(
-          executePipeline: (request) {
+          executePipeline: (request, {retry, timeout, streamWaitTimeout}) {
             sent = request;
             return Stream.value(firestore_v1.ExecutePipelineResponse());
           },
@@ -309,7 +311,7 @@ void main() {
       firestore_v1.CommitRequest? sent;
       stubApi<firestore_v1.CommitResponse>(
         FakeFirestore(
-          commit: (request) async {
+          commit: (request, {retry, timeout}) async {
             sent = request;
             return _commitResponse();
           },
@@ -335,13 +337,13 @@ void main() {
       firestore_v1.BatchGetDocumentsRequest? sent;
       stubApi<Stream<firestore_v1.BatchGetDocumentsResponse>>(
         FakeFirestore(
-          batchGetDocuments: (request) {
+          batchGetDocuments: (request, {retry, timeout, streamWaitTimeout}) {
             sent = request;
             return Stream.fromIterable([
               for (final name in request.documents)
                 firestore_v1.BatchGetDocumentsResponse(
                   missing: name,
-                  readTime: protobuf_v1.Timestamp(seconds: 1),
+                  readTime: protobuf_v1.WktTimestamp(seconds: 1),
                 ),
             ]);
           },
@@ -365,7 +367,7 @@ void main() {
       firestore_v1.RunQueryRequest? sent;
       stubApi<Stream<firestore_v1.RunQueryResponse>>(
         FakeFirestore(
-          runQuery: (request) {
+          runQuery: (request, {retry, timeout, streamWaitTimeout}) {
             sent = request;
             return Stream.value(
               firestore_v1.RunQueryResponse(
@@ -387,11 +389,11 @@ void main() {
       firestore_v1.RunQueryRequest? sent;
       stubApi<Stream<firestore_v1.RunQueryResponse>>(
         FakeFirestore(
-          runQuery: (request) {
+          runQuery: (request, {retry, timeout, streamWaitTimeout}) {
             sent = request;
             return Stream.value(
               firestore_v1.RunQueryResponse(
-                readTime: protobuf_v1.Timestamp(seconds: 1),
+                readTime: protobuf_v1.WktTimestamp(seconds: 1),
               ),
             );
           },
@@ -415,7 +417,7 @@ void main() {
       firestore_v1.ListCollectionIdsRequest? sent;
       stubApi<firestore_v1.ListCollectionIdsResponse>(
         FakeFirestore(
-          listCollectionIds: (request) async {
+          listCollectionIds: (request, {retry, timeout}) async {
             sent = request;
             return firestore_v1.ListCollectionIdsResponse(
               collectionIds: ['col'],
@@ -434,12 +436,12 @@ void main() {
       firestore_v1.BatchWriteRequest? sent;
       stubApi<firestore_v1.BatchWriteResponse>(
         FakeFirestore(
-          batchWrite: (request) async {
+          batchWrite: (request, {retry, timeout}) async {
             sent = request;
             return firestore_v1.BatchWriteResponse(
               writeResults: [
                 firestore_v1.WriteResult(
-                  updateTime: protobuf_v1.Timestamp(seconds: 1),
+                  updateTime: protobuf_v1.WktTimestamp(seconds: 1),
                 ),
               ],
             );
@@ -475,7 +477,7 @@ void main() {
                 );
         return fn(
           FakeFirestore(
-            commit: (request) async {
+            commit: (request, {retry, timeout}) async {
               sent = request;
               return _commitResponse();
             },
