@@ -8,15 +8,15 @@ version: 0.6.0
 repository: https://github.com/firebase/firebase-admin-dart/tree/main/packages/google_cloud_firestore
 
 environment:
-  sdk: ^3.9.0
+  sdk: ^3.13.3
 
 dependencies:
   collection: ^1.19.1
   google_cloud: '>=0.4.0 <0.6.0'
-  google_cloud_firestore_v1: '>=0.5.2 <0.7.0'
-  google_cloud_protobuf: ^0.5.2
-  google_cloud_rpc: '>=0.5.2 <0.7.0'
-  google_cloud_type: ^0.5.2
+  google_cloud_firestore_v1: ^0.6.0
+  google_cloud_protobuf: ^0.6.0
+  google_cloud_rpc: ^0.7.0
+  google_cloud_type: ^0.6.0
   googleapis_auth: ^2.3.3
   http: ^1.6.0
   http2: ^3.2.0
@@ -27,7 +27,7 @@ dependencies:
 dev_dependencies:
   # Used by the analyzer-based Pipeline tests (API parity, single
   # implementation, E2E coverage). Spans the releases that run on the minimum
-  # SDK (up to 13.0.0 on Dart 3.9) and the newer ones (14.x needs Dart 3.11).
+  # SDK (Dart 3.13.3 supports through 14.x, which requires Dart 3.11).
   analyzer: '>=10.0.0 <15.0.0'
   build_runner: ^2.4.7
   mocktail: ^1.0.2

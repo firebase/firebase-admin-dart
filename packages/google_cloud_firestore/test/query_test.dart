@@ -33,7 +33,7 @@ firestore_v1.RunQueryResponse _documentResponse({
   required Map<String, Object?> fields,
   required Firestore firestore,
 }) {
-  final now = protobuf_v1.Timestamp(
+  final now = protobuf_v1.WktTimestamp(
     seconds: DateTime.now().millisecondsSinceEpoch ~/ 1000,
   );
   return firestore_v1.RunQueryResponse(
@@ -150,7 +150,7 @@ void main() {
                   String projectId,
                 );
         final api = FakeFirestore(
-          runQuery: (request) {
+          runQuery: (request, {retry, timeout, streamWaitTimeout}) {
             requests.add(request);
             // The backend answers the flipped (descending) query.
             return Stream.fromIterable([
@@ -213,7 +213,7 @@ void main() {
                 as Future<Stream<firestore_v1.RunAggregationQueryResponse>>
                 Function(firestore_v1.Firestore api, String projectId);
         final api = FakeFirestore(
-          runAggregationQuery: (request) {
+          runAggregationQuery: (request, {retry, timeout, streamWaitTimeout}) {
             captured = request;
             final alias =
                 request.structuredAggregationQuery!.aggregations.single.alias;
@@ -340,7 +340,7 @@ void main() {
                   String projectId,
                 );
         final api = FakeFirestore(
-          runQuery: (request) {
+          runQuery: (request, {retry, timeout, streamWaitTimeout}) {
             captured = request;
             return const Stream.empty();
           },
@@ -386,7 +386,7 @@ void main() {
                   String projectId,
                 );
         final api = FakeFirestore(
-          runQuery: (request) {
+          runQuery: (request, {retry, timeout, streamWaitTimeout}) {
             requests.add(request);
             return Stream.value(
               _documentResponse(

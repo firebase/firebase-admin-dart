@@ -1689,10 +1689,7 @@ final class PipelineSource {
 /// A Firestore Pipeline operation.
 @immutable
 final class Pipeline {
-  const Pipeline._({
-    required this.firestore,
-    required List<_PipelineStage> stages,
-  }) : _stages = stages;
+  const Pipeline._({required this.firestore, required this._stages});
 
   /// The Firestore instance used to execute this Pipeline.
   final Firestore firestore;
@@ -2411,7 +2408,7 @@ extension _QueryToPipeline<T> on Query<T> {
 
   firestore_v1.Value _encodeFilterValue(Object? value) {
     return firestore._serializer.encodeValue(value) ??
-        firestore_v1.Value(nullValue: protobuf_v1.NullValue.nullValue);
+        firestore_v1.Value(nullValue: protobuf_v1.WktNullValue.nullValue);
   }
 
   /// Splits an `in`-style filter value so each element keeps its own encoded

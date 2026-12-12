@@ -132,7 +132,7 @@ final class Timestamp implements _Serializable {
     return Timestamp(seconds: seconds, nanoseconds: nanos);
   }
 
-  factory Timestamp._fromProto(protobuf_v1.Timestamp proto) {
+  factory Timestamp._fromProto(protobuf_v1.WktTimestamp proto) {
     return Timestamp(seconds: proto.seconds, nanoseconds: proto.nanos);
   }
 
@@ -176,7 +176,7 @@ final class Timestamp implements _Serializable {
   @override
   firestore_v1.Value _toProto() {
     return firestore_v1.Value(
-      timestampValue: protobuf_v1.Timestamp(
+      timestampValue: protobuf_v1.WktTimestamp(
         seconds: seconds,
         nanos: nanoseconds,
       ),

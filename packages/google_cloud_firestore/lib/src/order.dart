@@ -132,8 +132,8 @@ int _compareNumberProtos(firestore_v1.Value left, firestore_v1.Value right) {
 
 /// Compares two Firestore Timestamps.
 int _compareTimestampsInternal(
-  protobuf_v1.Timestamp? left,
-  protobuf_v1.Timestamp? right,
+  protobuf_v1.WktTimestamp? left,
+  protobuf_v1.WktTimestamp? right,
 ) {
   if (left == null && right == null) return 0;
   if (left == null) return -1;

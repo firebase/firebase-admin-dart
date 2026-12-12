@@ -20,11 +20,7 @@ part of '../firestore.dart';
 @immutable
 class VectorQuery<T> {
   /// @internal
-  const VectorQuery._({
-    required Query<T> query,
-    required VectorQueryOptions options,
-  }) : _query = query,
-       _options = options;
+  const VectorQuery._({required this._query, required this._options});
 
   final Query<T> _query;
   final VectorQueryOptions _options;
@@ -237,12 +233,12 @@ class VectorQuery<T> {
         ),
         queryVector: queryVector._toProto(_query.firestore._serializer),
         distanceMeasure: _distanceMeasureToProto(_options.distanceMeasure),
-        limit: protobuf_v1.Int32Value(value: _options.limit),
+        limit: protobuf_v1.WktInt32Value(value: _options.limit),
         distanceResultField: _options.distanceResultField != null
             ? FieldPath.from(_options.distanceResultField)._formattedName
             : '',
         distanceThreshold: _options.distanceThreshold?.let(
-          (t) => protobuf_v1.DoubleValue(value: t),
+          (t) => protobuf_v1.WktDoubleValue(value: t),
         ),
       ),
     );

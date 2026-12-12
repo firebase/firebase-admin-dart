@@ -30,7 +30,7 @@ class MockFirestoreHttpClient extends Mock implements FirestoreHttpClient {}
 
 // Helper to create a RunQueryResponse with a document
 firestore_v1.RunQueryResponse createDocumentResponse(String docId) {
-  final now = protobuf_v1.Timestamp(
+  final now = protobuf_v1.WktTimestamp(
     seconds: DateTime.now().millisecondsSinceEpoch ~/ 1000,
   );
   return firestore_v1.RunQueryResponse(
@@ -66,13 +66,13 @@ void main() {
     group('deletion behavior', () {
       test('deletes a collection with documents', () async {
         final mockApi = FakeFirestore(
-          runQuery: (request) {
+          runQuery: (request, {retry, timeout, streamWaitTimeout}) {
             return Stream.fromIterable([
               createDocumentResponse('doc1'),
               createDocumentResponse('doc2'),
             ]);
           },
-          batchWrite: (request) async {
+          batchWrite: (request, {retry, timeout}) async {
             for (final write in request.writes) {
               if (write.delete != null) {
                 deletedPaths.add(write.delete!);
@@ -86,7 +86,7 @@ void main() {
               writeResults: List.generate(
                 request.writes.length,
                 (_) => firestore_v1.WriteResult(
-                  updateTime: protobuf_v1.Timestamp(seconds: 1),
+                  updateTime: protobuf_v1.WktTimestamp(seconds: 1),
                 ),
               ),
             );
@@ -137,11 +137,11 @@ void main() {
         final docRef = firestore.doc('collectionId/doc1');
 
         final mockApi = FakeFirestore(
-          runQuery: (request) {
+          runQuery: (request, {retry, timeout, streamWaitTimeout}) {
             // Document has no subcollections
             return const Stream.empty();
           },
-          batchWrite: (request) async {
+          batchWrite: (request, {retry, timeout}) async {
             for (final write in request.writes) {
               if (write.delete != null) {
                 deletedPaths.add(write.delete!);
@@ -151,7 +151,7 @@ void main() {
               status: [rpc.Status(code: 0)],
               writeResults: [
                 firestore_v1.WriteResult(
-                  updateTime: protobuf_v1.Timestamp(seconds: 1),
+                  updateTime: protobuf_v1.WktTimestamp(seconds: 1),
                 ),
               ],
             );
@@ -198,10 +198,10 @@ void main() {
         final collection = firestore.collection('collectionId');
 
         final mockApi = FakeFirestore(
-          runQuery: (request) {
+          runQuery: (request, {retry, timeout, streamWaitTimeout}) {
             return Stream.fromIterable([createDocumentResponse('doc1')]);
           },
-          batchWrite: (request) async {
+          batchWrite: (request, {retry, timeout}) async {
             // We can't easily create a ServiceException because it needs a response.
             // But we can throw a generic exception which BulkWriter should catch.
             throw Exception('Internal Server Error');
