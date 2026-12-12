@@ -1,4 +1,4 @@
-## 0.6.1-wip
+## 0.6.1
 
 - Widen `google_cloud_firestore` dependency constraint to `>=0.5.4 <0.8.0`.
 
