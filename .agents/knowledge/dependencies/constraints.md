@@ -1,7 +1,7 @@
 ---
 type: Constraint
 title: "Dependency constraints: bounds, consumers and the SDK floor"
-description: "Upper bounds are widened without raising minimums and lower bounds are untested, so they are raised only when the code needs it; `firebase_admin_sdk` must keep resolving for `firebase_functions` and, with `google_cloud_firestore`, in pub workspaces that contain a stable Flutter app, so Flutter-pinned packages such as `meta` keep low lower bounds; the `environment.sdk` floor must analyze, although no tests run on it, and is repeated as text in three places that must be kept in sync."
+description: "Upper bounds are widened without raising minimums and lower bounds are untested, so they are raised only when the code needs it; `firebase_admin_sdk` must keep resolving for `firebase_functions` and, with `google_cloud_firestore`, in pub workspaces that contain a stable Flutter app, so Flutter-pinned packages such as `meta` keep low lower bounds; the `environment.sdk` floor is split between the workspace/`google_cloud_firestore` floor and `firebase_admin_sdk`'s lower floor, repeated as text in `CONTRIBUTING.md`, the admin README and the `lint` matrix."
 tags: [dependencies, pubspec, versioning, flutter, downstream, dart-sdk, ci]
 agents_md: always
 governs:
@@ -14,9 +14,9 @@ sources:
     resource: ../../../packages/firebase_admin_sdk/pubspec.yaml
     symbol: "google_cloud_firestore: '>="
     title: An explicit range in `firebase_admin_sdk`'s pubspec
-  - id: firestore-rpc-range
+  - id: firestore-cloud-range
     resource: ../../../packages/google_cloud_firestore/pubspec.yaml
-    symbol: "google_cloud_rpc: '>="
+    symbol: "google_cloud: '>="
     title: An explicit range in `google_cloud_firestore`'s pubspec
   - id: firestore-protobuf-caret
     resource: ../../../packages/google_cloud_firestore/pubspec.yaml
@@ -34,6 +34,10 @@ sources:
     resource: ../../../pubspec.yaml
     symbol: "environment:"
     title: The workspace root's SDK constraint
+  - id: firestore-sdk
+    resource: ../../../packages/google_cloud_firestore/pubspec.yaml
+    symbol: "environment:"
+    title: "`google_cloud_firestore`'s SDK constraint"
   - id: admin-pubspec
     resource: ../../../packages/firebase_admin_sdk/pubspec.yaml
     symbol: "environment:"
@@ -45,28 +49,28 @@ sources:
   - id: lint-job
     resource: ../../../.github/workflows/build.yml
     symbol: "name: Lint (Dart"
-    title: The `lint` job, which analyzes on the SDK floor, stable and dev
+    title: The `lint` job, which analyzes on the workspace SDK floor, stable and dev
   - id: contributing-floor
     resource: ../../../CONTRIBUTING.md
     symbol: "**Dart SDK**"
-    title: CONTRIBUTING's prerequisites, which state the floor as text
+    title: CONTRIBUTING's prerequisites, which state the workspace floor as text
   - id: readme-floor
     resource: ../../../packages/firebase_admin_sdk/README.md
     symbol: "**Dart SDK"
-    title: The admin README, which states the floor as text
+    title: The admin README, which states `firebase_admin_sdk`'s floor as text
 ---
 
 # Where it lives
 
 - Enforced by (constraint style): nothing; review only. No CI job runs `dart pub downgrade`, so lower bounds are untested.
 - Enforced by (flutter workspaces and firebase_functions): nothing; review only. No CI job resolves the packages together with Flutter.
-- Enforced by (minimum Dart SDK): the `lint` job, `name: Lint (Dart` in `.github/workflows/build.yml`, whose matrix analyzes `firebase_admin_sdk` on the floor.[^lint-job] Nothing runs the tests on it.
-- Ranges widened across breaking releases: `'>=a <b'` constraints such as `google_cloud_firestore: '>=` in `packages/firebase_admin_sdk/pubspec.yaml`[^admin-firestore-range] and `google_cloud_rpc: '>=` in `packages/google_cloud_firestore/pubspec.yaml`.[^firestore-rpc-range]
+- Enforced by (minimum Dart SDK): the `lint` job, `name: Lint (Dart` in `.github/workflows/build.yml`, whose matrix analyzes `firebase_admin_sdk` on the workspace SDK floor.[^lint-job] Nothing runs the tests on it, and nothing in CI installs `firebase_admin_sdk`'s lower SDK floor directly (language-version rules in `dart analyze` still enforce it).
+- Ranges widened across breaking releases: `'>=a <b'` constraints such as `google_cloud_firestore: '>=` in `packages/firebase_admin_sdk/pubspec.yaml`[^admin-firestore-range] and `google_cloud: '>=` in `packages/google_cloud_firestore/pubspec.yaml`.[^firestore-cloud-range]
 - Caret constraints, the default, also on some 0.x Google Cloud packages: `google_cloud_protobuf: ^` in `packages/google_cloud_firestore/pubspec.yaml`.[^firestore-protobuf-caret]
 - The `meta` lower bound held at what Flutter stable pins: `meta:` in `packages/firebase_admin_sdk/pubspec.yaml`[^admin-meta] and `packages/google_cloud_firestore/pubspec.yaml`.[^firestore-meta]
-- The floor: `environment:` `sdk:` in every pubspec, such as the root `pubspec.yaml` and `packages/firebase_admin_sdk/pubspec.yaml`.[^root-pubspec][^admin-pubspec]
+- The split SDK floors: `environment:` `sdk:` in the workspace root `pubspec.yaml`[^root-pubspec] and `packages/google_cloud_firestore/pubspec.yaml`[^firestore-sdk] carry the higher workspace/Firestore floor, while `packages/firebase_admin_sdk/pubspec.yaml`[^admin-pubspec] (and its examples) keep a lower floor.
 - A dev-dependency range chosen around the floor: the `analyzer` comment, `Spans the releases that run on the minimum`, in `packages/google_cloud_firestore/pubspec.yaml`.[^firestore-pubspec]
-- The floor as text: `**Dart SDK**` in `CONTRIBUTING.md`[^contributing-floor] and `**Dart SDK` in `packages/firebase_admin_sdk/README.md`,[^readme-floor] besides the lint matrix's first entry.
+- The floors as text: `**Dart SDK**` in `CONTRIBUTING.md`[^contributing-floor] and the `lint` matrix's first entry[^lint-job] repeat the workspace floor, while `**Dart SDK` in `packages/firebase_admin_sdk/README.md`[^readme-floor] repeats `firebase_admin_sdk`'s floor.
 
 # Constraint
 
@@ -86,9 +90,10 @@ sources:
 
 ## Minimum Dart SDK
 
-- Code must analyze on the floor, and run on the stable and beta SDKs. Tests run only on stable and beta.
-- Library code uses null-aware elements (`'tenant_id': ?tenantId`), which need Dart 3.8, so the floor can't drop below 3.8 without code changes.
-- CONTRIBUTING.md, the admin README and the `lint` matrix repeat the floor as text, not reading it from the pubspecs. A change to the floor updates all of them.
+- The SDK floor is intentionally split: the workspace root `pubspec.yaml` and `google_cloud_firestore` carry a higher floor (`^3.13.3`, required by the `google_cloud_*` packages), while `firebase_admin_sdk` and its examples keep a lower floor (`^3.9.0`) via wide dependency ranges on `google_cloud_firestore` and `google_cloud_storage`.
+- Code must analyze on the workspace floor, and run on the stable and beta SDKs. Tests run only on stable and beta.
+- Library code in `firebase_admin_sdk` uses null-aware elements (`'tenant_id': ?tenantId`), which need Dart 3.8, so its floor can't drop below 3.8 without code changes.
+- `CONTRIBUTING.md` and the `lint` matrix repeat the workspace floor as text, while `packages/firebase_admin_sdk/README.md` repeats `firebase_admin_sdk`'s floor, none reading from the pubspecs. A change to either floor updates its matching text entries.
 
 # Why
 
@@ -107,8 +112,9 @@ The maintainers' stated reasons:
 
 ## Minimum Dart SDK
 
-- The reason for the specific floor isn't recorded. Ask a maintainer before changing it.
-- The likely reason it can't be much lower (not recorded): pub workspaces need Dart 3.6, and null-aware elements need 3.8.
+- `google_cloud_firestore` (and therefore the workspace root and CI `lint` matrix, which bootstrap the whole workspace) requires the higher floor because its `google_cloud_*` dependencies require it and cannot span older minors across breaking protobuf renames.
+- `firebase_admin_sdk` keeps its lower floor because its own code needs no newer SDK or APIs; widening its ranges on `google_cloud_firestore` and `google_cloud_storage` lets consumers on older Dart SDKs keep resolving compatible releases while newer SDKs resolve the latest versions automatically.
+- Ask a maintainer before raising either floor. The likely reason `firebase_admin_sdk` can't go much lower (not recorded): pub workspaces need Dart 3.6, and null-aware elements need 3.8.
 
 # Rules for agents
 
@@ -119,8 +125,8 @@ The maintainers' stated reasons:
 - **Must not:** raise the lower bound of `meta`, `collection` or `intl` (for example with `dart pub upgrade --tighten`) without checking the versions Flutter stable pins, and never above them.
 - **Must not:** break APIs that `firebase_functions` uses without coordinating with that SDK.
 - **Must:** when adding a dependency, check its newest version that still supports the SDK floor, as the `analyzer` range does.
-- **Must not:** use language features or SDK APIs newer than the SDK floor. Dot shorthands, for example, need Dart 3.10.
-- **Must not:** raise the SDK floor without maintainer agreement.
+- **Must not:** use language features or SDK APIs newer than the package's own SDK floor (for example, dot shorthands need Dart 3.10 and private named parameters need Dart 3.11, so they cannot be used in `firebase_admin_sdk` while it stays below those floors).
+- **Must not:** raise either SDK floor — or align `firebase_admin_sdk` up to `google_cloud_firestore`'s floor — without maintainer agreement.
 
 # Related
 
@@ -132,11 +138,12 @@ The maintainers' stated reasons:
 - [Lints, analysis and formatting](/ci/lint-and-format.md)
 
 [^admin-firestore-range]: `firebase_admin_sdk`'s pubspec
-[^firestore-rpc-range]: `google_cloud_firestore`'s pubspec
+[^firestore-cloud-range]: `google_cloud_firestore`'s pubspec
 [^firestore-protobuf-caret]: The `google_cloud_protobuf` caret in `google_cloud_firestore`'s pubspec
 [^admin-meta]: `meta` in `firebase_admin_sdk`'s pubspec
 [^firestore-meta]: `meta` in `google_cloud_firestore`'s pubspec
 [^root-pubspec]: The workspace root's pubspec
+[^firestore-sdk]: `google_cloud_firestore`'s pubspec
 [^admin-pubspec]: `firebase_admin_sdk`'s pubspec
 [^firestore-pubspec]: The `analyzer` comment in `google_cloud_firestore`'s pubspec
 [^lint-job]: The `lint` job in `build.yml`

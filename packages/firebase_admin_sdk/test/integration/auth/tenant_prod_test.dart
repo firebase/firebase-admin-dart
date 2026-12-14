@@ -324,6 +324,7 @@ void main() {
 
             expect(user.uid, isNotEmpty);
             expect(user.email, equals(email));
+            expect(user.tenantId, equals(tenant.tenantId));
           } finally {
             if (user != null && tenant != null) {
               final tenantAuth = tenantManager.authForTenant(tenant.tenantId);
@@ -364,12 +365,9 @@ void main() {
 
             final tenantAuth = tenantManager.authForTenant(tenant.tenantId);
 
-            // Clean up any existing users in the tenant from previous test runs
+            // A newly created tenant starts with no users.
             final existingUsers = await tenantAuth.listUsers();
-            await Future.wait([
-              for (final existingUser in existingUsers.users)
-                tenantAuth.deleteUser(existingUser.uid),
-            ]);
+            expect(existingUsers.users, isEmpty);
 
             // Use unique emails to avoid conflicts with previous test runs
             final timestamp = DateTime.now().millisecondsSinceEpoch;
@@ -388,6 +386,10 @@ void main() {
             expect(
               users.users.map((u) => u.uid),
               containsAll([user1.uid, user2.uid]),
+            );
+            expect(
+              users.users.every((u) => u.tenantId == tenant!.tenantId),
+              isTrue,
             );
           } finally {
             if (tenant != null) {

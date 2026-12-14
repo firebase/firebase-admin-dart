@@ -16,10 +16,7 @@ part of '../firestore.dart';
 
 @immutable
 interface class Query<T> {
-  const Query._({
-    required this.firestore,
-    required _QueryOptions<T> queryOptions,
-  }) : _queryOptions = queryOptions;
+  const Query._({required this.firestore, required this._queryOptions});
 
   static List<Object?> _extractFieldValues(
     DocumentSnapshot<Object?> documentSnapshot,
@@ -495,6 +492,9 @@ interface class Query<T> {
   }
 
   Future<QuerySnapshot<T>> _get({required String? transactionId}) async {
+    if (firestore._initializeIfNeeded() case final pending?) {
+      await pending;
+    }
     final request = _toProto(
       parent: _buildProtoParentPath(),
       transactionId: transactionId,
@@ -681,7 +681,9 @@ interface class Query<T> {
       startAt: _toCursor(_queryOptions.startAt),
       endAt: _toCursor(_queryOptions.endAt),
       offset: _queryOptions.offset ?? 0,
-      limit: _queryOptions.limit?.let((l) => protobuf_v1.Int32Value(value: l)),
+      limit: _queryOptions.limit?.let(
+        (l) => protobuf_v1.WktInt32Value(value: l),
+      ),
     );
   }
 

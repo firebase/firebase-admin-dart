@@ -225,7 +225,7 @@ void main() {
                 as Future<Stream<firestore_v1.ExecutePipelineResponse>>
                 Function(firestore_v1.Firestore api, String projectId);
         final api = FakeFirestore(
-          executePipeline: (request) {
+          executePipeline: (request, {retry, timeout, streamWaitTimeout}) {
             captured = request;
             return const Stream<firestore_v1.ExecutePipelineResponse>.empty();
           },

@@ -470,13 +470,14 @@ void main() {
           FirestoreException(FirestoreClientErrorCode.unavailable, 'down'),
           failures: 1,
           api: FakeFirestore(
-            batchGetDocuments: (request) => Stream.value(
-              firestore_v1.BatchGetDocumentsResponse(
-                transaction: transactionId,
-                missing: request.documents.single,
-              ),
-            ),
-            commit: (request) async {
+            batchGetDocuments: (request, {retry, timeout, streamWaitTimeout}) =>
+                Stream.value(
+                  firestore_v1.BatchGetDocumentsResponse(
+                    transaction: transactionId,
+                    missing: request.documents.single,
+                  ),
+                ),
+            commit: (request, {retry, timeout}) async {
               committedTransaction = request.transaction;
               return firestore_v1.CommitResponse();
             },

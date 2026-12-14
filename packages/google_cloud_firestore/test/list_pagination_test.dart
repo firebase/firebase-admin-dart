@@ -52,7 +52,7 @@ void main() {
 
       stubApi<firestore_v1.ListDocumentsResponse>(
         FakeFirestore(
-          listDocuments: (request) async {
+          listDocuments: (request, {retry, timeout}) async {
             pageTokens.add(request.pageToken);
 
             return switch (request.pageToken) {
@@ -97,7 +97,7 @@ void main() {
 
       stubApi<firestore_v1.ListDocumentsResponse>(
         FakeFirestore(
-          listDocuments: (request) async {
+          listDocuments: (request, {retry, timeout}) async {
             requests.add(request);
 
             return switch (request.pageToken) {
@@ -176,7 +176,7 @@ void main() {
 
       stubApi<firestore_v1.ListCollectionIdsResponse>(
         FakeFirestore(
-          listCollectionIds: (request) async {
+          listCollectionIds: (request, {retry, timeout}) async {
             pageTokens.add(request.pageToken);
             parents.add(request.parent);
 

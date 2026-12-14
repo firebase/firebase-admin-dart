@@ -57,7 +57,7 @@ All submissions, including submissions by project members, require review. We us
 
 ### Prerequisites
 
-- **Dart SDK** >= 3.9.0
+- **Dart SDK** >= 3.13.3
 - **Java 21+** (required for the Firestore emulator)
 - **Node.js** (required for the Firebase Emulator and Cloud Tasks emulator)
 - **Melos** — Dart monorepo tool (`dart pub global activate melos`)

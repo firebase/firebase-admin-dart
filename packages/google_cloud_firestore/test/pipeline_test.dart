@@ -57,10 +57,18 @@ void main() {
                 Function(firestore_v1.Firestore api, String projectId);
 
         final api = FakeFirestore(
-          executePipeline: (firestore_v1.ExecutePipelineRequest request) {
-            capturedRequest = request;
-            return const Stream<firestore_v1.ExecutePipelineResponse>.empty();
-          },
+          executePipeline:
+              (
+                firestore_v1.ExecutePipelineRequest request, {
+                retry,
+                timeout,
+                streamWaitTimeout,
+              }) {
+                capturedRequest = request;
+                return const Stream<
+                  firestore_v1.ExecutePipelineResponse
+                >.empty();
+              },
         );
 
         return callback(api, _projectId);
@@ -123,7 +131,7 @@ void main() {
     });
 
     test('executes and decodes results', () async {
-      final executionTime = protobuf_v1.Timestamp(seconds: 42);
+      final executionTime = protobuf_v1.WktTimestamp(seconds: 42);
 
       when(
         () =>
@@ -135,7 +143,7 @@ void main() {
                 Function(firestore_v1.Firestore api, String projectId);
 
         final api = FakeFirestore(
-          executePipeline: (_) {
+          executePipeline: (_, {retry, timeout, streamWaitTimeout}) {
             return Stream.fromIterable([
               firestore_v1.ExecutePipelineResponse(
                 executionTime: executionTime,
@@ -192,7 +200,7 @@ void main() {
                 Function(firestore_v1.Firestore api, String projectId);
 
         final api = FakeFirestore(
-          executePipeline: (_) {
+          executePipeline: (_, {retry, timeout, streamWaitTimeout}) {
             return Stream.value(
               firestore_v1.ExecutePipelineResponse(
                 results: [
@@ -246,7 +254,7 @@ void main() {
         required Object? title,
         int seconds = 42,
       }) {
-        final time = protobuf_v1.Timestamp(seconds: seconds);
+        final time = protobuf_v1.WktTimestamp(seconds: seconds);
         return firestore_v1.ExecutePipelineResponse(
           results: [
             firestore_v1.Document(
@@ -272,7 +280,10 @@ void main() {
                   as Future<Stream<firestore_v1.ExecutePipelineResponse>>
                   Function(firestore_v1.Firestore api, String projectId);
           return callback(
-            FakeFirestore(executePipeline: (_) => Stream.value(response)),
+            FakeFirestore(
+              executePipeline: (_, {retry, timeout, streamWaitTimeout}) =>
+                  Stream.value(response),
+            ),
             _projectId,
           );
         });
@@ -336,11 +347,12 @@ void main() {
                 Function(firestore_v1.Firestore api, String projectId);
 
         final api = FakeFirestore(
-          executePipeline: (_) => Stream.fromIterable([
-            firestore_v1.ExecutePipelineResponse(
-              results: [firestore_v1.Document(name: '', fields: const {})],
-            ),
-          ]),
+          executePipeline: (_, {retry, timeout, streamWaitTimeout}) =>
+              Stream.fromIterable([
+                firestore_v1.ExecutePipelineResponse(
+                  results: [firestore_v1.Document(name: '', fields: const {})],
+                ),
+              ]),
         );
 
         return callback(api, _projectId);
@@ -395,11 +407,12 @@ void main() {
                   Function(firestore_v1.Firestore api, String projectId);
           return callback(
             FakeFirestore(
-              executePipeline: (_) => Stream.value(
-                firestore_v1.ExecutePipelineResponse(
-                  results: [firestore_v1.Document(fields: fields)],
-                ),
-              ),
+              executePipeline: (_, {retry, timeout, streamWaitTimeout}) =>
+                  Stream.value(
+                    firestore_v1.ExecutePipelineResponse(
+                      results: [firestore_v1.Document(fields: fields)],
+                    ),
+                  ),
             ),
             _projectId,
           );
@@ -525,7 +538,7 @@ void main() {
                 Function(firestore_v1.Firestore api, String projectId);
 
         final api = FakeFirestore(
-          executePipeline: (request) {
+          executePipeline: (request, {retry, timeout, streamWaitTimeout}) {
             capturedRequest = request;
             return const Stream<firestore_v1.ExecutePipelineResponse>.empty();
           },
@@ -568,7 +581,7 @@ void main() {
                 Function(firestore_v1.Firestore api, String projectId);
 
         final api = FakeFirestore(
-          executePipeline: (request) {
+          executePipeline: (request, {retry, timeout, streamWaitTimeout}) {
             capturedRequest = request;
             return const Stream<firestore_v1.ExecutePipelineResponse>.empty();
           },
@@ -606,15 +619,16 @@ void main() {
                 Function(firestore_v1.Firestore api, String projectId);
 
         final api = FakeFirestore(
-          executePipeline: (_) => Stream.fromIterable([
-            firestore_v1.ExecutePipelineResponse(
-              explainStats: firestore_v1.ExplainStats(
-                data: protobuf_v1.Any.from(
-                  protobuf_v1.StringValue(value: 'plan: scan books'),
+          executePipeline: (_, {retry, timeout, streamWaitTimeout}) =>
+              Stream.fromIterable([
+                firestore_v1.ExecutePipelineResponse(
+                  explainStats: firestore_v1.ExplainStats(
+                    data: protobuf_v1.WktAny.from(
+                      protobuf_v1.WktStringValue(value: 'plan: scan books'),
+                    ),
+                  ),
                 ),
-              ),
-            ),
-          ]),
+              ]),
         );
 
         return callback(api, _projectId);
@@ -647,7 +661,7 @@ void main() {
                 Function(firestore_v1.Firestore api, String projectId);
 
         final api = FakeFirestore(
-          executePipeline: (request) {
+          executePipeline: (request, {retry, timeout, streamWaitTimeout}) {
             requests.add(request);
             return Stream.fromIterable([
               firestore_v1.ExecutePipelineResponse(
@@ -709,14 +723,14 @@ void main() {
                 Function(firestore_v1.Firestore api, String projectId);
 
         final api = FakeFirestore(
-          executePipeline: (request) {
+          executePipeline: (request, {retry, timeout, streamWaitTimeout}) {
             requests.add(request);
             return Stream.fromIterable([
               firestore_v1.ExecutePipelineResponse(
                 transaction: Uint8List.fromList([9, 9]),
                 explainStats: firestore_v1.ExplainStats(
-                  data: protobuf_v1.Any.from(
-                    protobuf_v1.StringValue(value: 'plan: scan books'),
+                  data: protobuf_v1.WktAny.from(
+                    protobuf_v1.WktStringValue(value: 'plan: scan books'),
                   ),
                 ),
               ),
@@ -782,10 +796,18 @@ void main() {
                 Function(firestore_v1.Firestore api, String projectId);
 
         final api = FakeFirestore(
-          executePipeline: (firestore_v1.ExecutePipelineRequest request) {
-            capturedRequest = request;
-            return const Stream<firestore_v1.ExecutePipelineResponse>.empty();
-          },
+          executePipeline:
+              (
+                firestore_v1.ExecutePipelineRequest request, {
+                retry,
+                timeout,
+                streamWaitTimeout,
+              }) {
+                capturedRequest = request;
+                return const Stream<
+                  firestore_v1.ExecutePipelineResponse
+                >.empty();
+              },
         );
 
         return callback(api, _projectId);
@@ -820,10 +842,18 @@ void main() {
                 Function(firestore_v1.Firestore api, String projectId);
 
         final api = FakeFirestore(
-          executePipeline: (firestore_v1.ExecutePipelineRequest request) {
-            capturedRequest = request;
-            return const Stream<firestore_v1.ExecutePipelineResponse>.empty();
-          },
+          executePipeline:
+              (
+                firestore_v1.ExecutePipelineRequest request, {
+                retry,
+                timeout,
+                streamWaitTimeout,
+              }) {
+                capturedRequest = request;
+                return const Stream<
+                  firestore_v1.ExecutePipelineResponse
+                >.empty();
+              },
         );
 
         return callback(api, _projectId);
@@ -881,10 +911,18 @@ void main() {
                 Function(firestore_v1.Firestore api, String projectId);
 
         final api = FakeFirestore(
-          executePipeline: (firestore_v1.ExecutePipelineRequest request) {
-            capturedRequest = request;
-            return const Stream<firestore_v1.ExecutePipelineResponse>.empty();
-          },
+          executePipeline:
+              (
+                firestore_v1.ExecutePipelineRequest request, {
+                retry,
+                timeout,
+                streamWaitTimeout,
+              }) {
+                capturedRequest = request;
+                return const Stream<
+                  firestore_v1.ExecutePipelineResponse
+                >.empty();
+              },
         );
 
         return callback(api, _projectId);
@@ -938,10 +976,18 @@ void main() {
                 Function(firestore_v1.Firestore api, String projectId);
 
         final api = FakeFirestore(
-          executePipeline: (firestore_v1.ExecutePipelineRequest request) {
-            capturedRequest = request;
-            return const Stream<firestore_v1.ExecutePipelineResponse>.empty();
-          },
+          executePipeline:
+              (
+                firestore_v1.ExecutePipelineRequest request, {
+                retry,
+                timeout,
+                streamWaitTimeout,
+              }) {
+                capturedRequest = request;
+                return const Stream<
+                  firestore_v1.ExecutePipelineResponse
+                >.empty();
+              },
         );
 
         return callback(api, _projectId);
@@ -1044,10 +1090,18 @@ void main() {
                   Function(firestore_v1.Firestore api, String projectId);
 
           final api = FakeFirestore(
-            executePipeline: (firestore_v1.ExecutePipelineRequest request) {
-              capturedRequest = request;
-              return const Stream<firestore_v1.ExecutePipelineResponse>.empty();
-            },
+            executePipeline:
+                (
+                  firestore_v1.ExecutePipelineRequest request, {
+                  retry,
+                  timeout,
+                  streamWaitTimeout,
+                }) {
+                  capturedRequest = request;
+                  return const Stream<
+                    firestore_v1.ExecutePipelineResponse
+                  >.empty();
+                },
           );
 
           return callback(api, _projectId);
@@ -1165,10 +1219,18 @@ void main() {
                 Function(firestore_v1.Firestore api, String projectId);
 
         final api = FakeFirestore(
-          executePipeline: (firestore_v1.ExecutePipelineRequest request) {
-            capturedRequest = request;
-            return const Stream<firestore_v1.ExecutePipelineResponse>.empty();
-          },
+          executePipeline:
+              (
+                firestore_v1.ExecutePipelineRequest request, {
+                retry,
+                timeout,
+                streamWaitTimeout,
+              }) {
+                capturedRequest = request;
+                return const Stream<
+                  firestore_v1.ExecutePipelineResponse
+                >.empty();
+              },
         );
 
         return callback(api, _projectId);
@@ -1242,10 +1304,18 @@ void main() {
                   Function(firestore_v1.Firestore api, String projectId);
 
           final api = FakeFirestore(
-            executePipeline: (firestore_v1.ExecutePipelineRequest request) {
-              capturedRequest = request;
-              return const Stream<firestore_v1.ExecutePipelineResponse>.empty();
-            },
+            executePipeline:
+                (
+                  firestore_v1.ExecutePipelineRequest request, {
+                  retry,
+                  timeout,
+                  streamWaitTimeout,
+                }) {
+                  capturedRequest = request;
+                  return const Stream<
+                    firestore_v1.ExecutePipelineResponse
+                  >.empty();
+                },
           );
 
           return callback(api, _projectId);
@@ -1514,7 +1584,7 @@ void main() {
                   Function(firestore_v1.Firestore api, String projectId);
 
           final api = FakeFirestore(
-            executePipeline: (request) {
+            executePipeline: (request, {retry, timeout, streamWaitTimeout}) {
               requests.add(request);
               return Stream.value(
                 firestore_v1.ExecutePipelineResponse(
@@ -1929,12 +1999,18 @@ void main() {
                     Function(firestore_v1.Firestore api, String projectId);
 
             final api = FakeFirestore(
-              executePipeline: (firestore_v1.ExecutePipelineRequest request) {
-                capturedRequest = request;
-                return const Stream<
-                  firestore_v1.ExecutePipelineResponse
-                >.empty();
-              },
+              executePipeline:
+                  (
+                    firestore_v1.ExecutePipelineRequest request, {
+                    retry,
+                    timeout,
+                    streamWaitTimeout,
+                  }) {
+                    capturedRequest = request;
+                    return const Stream<
+                      firestore_v1.ExecutePipelineResponse
+                    >.empty();
+                  },
             );
 
             return callback(api, _projectId);
@@ -2371,10 +2447,18 @@ void main() {
                   Function(firestore_v1.Firestore api, String projectId);
 
           final api = FakeFirestore(
-            executePipeline: (firestore_v1.ExecutePipelineRequest request) {
-              capturedRequest = request;
-              return const Stream<firestore_v1.ExecutePipelineResponse>.empty();
-            },
+            executePipeline:
+                (
+                  firestore_v1.ExecutePipelineRequest request, {
+                  retry,
+                  timeout,
+                  streamWaitTimeout,
+                }) {
+                  capturedRequest = request;
+                  return const Stream<
+                    firestore_v1.ExecutePipelineResponse
+                  >.empty();
+                },
           );
 
           return callback(api, _projectId);
@@ -2462,7 +2546,7 @@ void main() {
         expect(nullDelimiter.args, hasLength(2));
         expect(
           nullDelimiter.args[1].nullValue,
-          protobuf_v1.NullValue.nullValue,
+          protobuf_v1.WktNullValue.nullValue,
         );
       });
 
@@ -2562,10 +2646,18 @@ void main() {
                   Function(firestore_v1.Firestore api, String projectId);
 
           final api = FakeFirestore(
-            executePipeline: (firestore_v1.ExecutePipelineRequest request) {
-              capturedRequest = request;
-              return const Stream<firestore_v1.ExecutePipelineResponse>.empty();
-            },
+            executePipeline:
+                (
+                  firestore_v1.ExecutePipelineRequest request, {
+                  retry,
+                  timeout,
+                  streamWaitTimeout,
+                }) {
+                  capturedRequest = request;
+                  return const Stream<
+                    firestore_v1.ExecutePipelineResponse
+                  >.empty();
+                },
           );
 
           return callback(api, _projectId);
@@ -2822,10 +2914,18 @@ void main() {
                   Function(firestore_v1.Firestore api, String projectId);
 
           final api = FakeFirestore(
-            executePipeline: (firestore_v1.ExecutePipelineRequest request) {
-              capturedRequest = request;
-              return const Stream<firestore_v1.ExecutePipelineResponse>.empty();
-            },
+            executePipeline:
+                (
+                  firestore_v1.ExecutePipelineRequest request, {
+                  retry,
+                  timeout,
+                  streamWaitTimeout,
+                }) {
+                  capturedRequest = request;
+                  return const Stream<
+                    firestore_v1.ExecutePipelineResponse
+                  >.empty();
+                },
           );
 
           return callback(api, _projectId);
@@ -3083,10 +3183,18 @@ void main() {
                 Function(firestore_v1.Firestore api, String projectId);
 
         final api = FakeFirestore(
-          executePipeline: (firestore_v1.ExecutePipelineRequest request) {
-            capturedRequest = request;
-            return const Stream<firestore_v1.ExecutePipelineResponse>.empty();
-          },
+          executePipeline:
+              (
+                firestore_v1.ExecutePipelineRequest request, {
+                retry,
+                timeout,
+                streamWaitTimeout,
+              }) {
+                capturedRequest = request;
+                return const Stream<
+                  firestore_v1.ExecutePipelineResponse
+                >.empty();
+              },
         );
 
         return callback(api, _projectId);
@@ -3143,7 +3251,7 @@ void main() {
                 Function(firestore_v1.Firestore api, String projectId);
 
         final api = FakeFirestore(
-          executePipeline: (request) {
+          executePipeline: (request, {retry, timeout, streamWaitTimeout}) {
             capturedRequest = request;
             return const Stream<firestore_v1.ExecutePipelineResponse>.empty();
           },
@@ -3218,7 +3326,7 @@ void main() {
                 Function(firestore_v1.Firestore api, String projectId);
 
         final api = FakeFirestore(
-          executePipeline: (request) {
+          executePipeline: (request, {retry, timeout, streamWaitTimeout}) {
             capturedRequest = request;
             return const Stream<firestore_v1.ExecutePipelineResponse>.empty();
           },
@@ -3304,7 +3412,7 @@ void main() {
                 Function(firestore_v1.Firestore api, String projectId);
 
         final api = FakeFirestore(
-          executePipeline: (request) {
+          executePipeline: (request, {retry, timeout, streamWaitTimeout}) {
             capturedRequest = request;
             return const Stream<firestore_v1.ExecutePipelineResponse>.empty();
           },
@@ -3380,10 +3488,18 @@ void main() {
                   Function(firestore_v1.Firestore api, String projectId);
 
           final api = FakeFirestore(
-            executePipeline: (firestore_v1.ExecutePipelineRequest request) {
-              capturedRequest = request;
-              return const Stream<firestore_v1.ExecutePipelineResponse>.empty();
-            },
+            executePipeline:
+                (
+                  firestore_v1.ExecutePipelineRequest request, {
+                  retry,
+                  timeout,
+                  streamWaitTimeout,
+                }) {
+                  capturedRequest = request;
+                  return const Stream<
+                    firestore_v1.ExecutePipelineResponse
+                  >.empty();
+                },
           );
 
           return callback(api, _projectId);
@@ -3632,10 +3748,18 @@ void main() {
                   Function(firestore_v1.Firestore api, String projectId);
 
           final api = FakeFirestore(
-            executePipeline: (firestore_v1.ExecutePipelineRequest request) {
-              capturedRequest = request;
-              return const Stream<firestore_v1.ExecutePipelineResponse>.empty();
-            },
+            executePipeline:
+                (
+                  firestore_v1.ExecutePipelineRequest request, {
+                  retry,
+                  timeout,
+                  streamWaitTimeout,
+                }) {
+                  capturedRequest = request;
+                  return const Stream<
+                    firestore_v1.ExecutePipelineResponse
+                  >.empty();
+                },
           );
 
           return callback(api, _projectId);

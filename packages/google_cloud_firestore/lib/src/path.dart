@@ -153,12 +153,10 @@ class _ResourcePath extends _Path<_ResourcePath> {
 
 class _QualifiedResourcePath extends _ResourcePath {
   const _QualifiedResourcePath._({
-    required String projectId,
-    required String databaseId,
+    required this._projectId,
+    required this._databaseId,
     required List<String> segments,
-  }) : _projectId = projectId,
-       _databaseId = databaseId,
-       super._(segments);
+  }) : super._(segments);
 
   factory _QualifiedResourcePath.fromSlashSeparatedString(String absolutePath) {
     final elements = _resourcePathRe.firstMatch(absolutePath);

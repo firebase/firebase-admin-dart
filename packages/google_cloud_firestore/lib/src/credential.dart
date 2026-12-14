@@ -123,9 +123,7 @@ final class ServiceAccountCredential extends Credential {
 /// Application Default Credentials for Firestore.
 @internal
 final class ApplicationDefaultCredential extends Credential {
-  ApplicationDefaultCredential._({String? serviceAccountId})
-    : _serviceAccountId = serviceAccountId,
-      super._();
+  ApplicationDefaultCredential._({this._serviceAccountId}) : super._();
 
   final String? _serviceAccountId;
 

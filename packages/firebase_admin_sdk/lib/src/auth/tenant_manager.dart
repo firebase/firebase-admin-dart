@@ -91,21 +91,16 @@ class TenantAwareAuth extends _BaseAuth {
   Future<DecodedIdToken> verifyIdToken(
     String idToken, {
     bool checkRevoked = false,
-  }) async {
-    final decodedClaims = await super.verifyIdToken(
+  }) {
+    return _verifyDecodedToken(
+      _idTokenVerifier,
       idToken,
       checkRevoked: checkRevoked,
+      revocationErrorInfo: AuthClientErrorCode.idTokenRevoked,
+      expectedTenantId: tenantId,
+      mismatchingTenantMessage:
+          'The provided token does not match the tenant ID.',
     );
-
-    // Validate tenant ID.
-    if (decodedClaims.firebase.tenant != tenantId) {
-      throw FirebaseAuthAdminException(
-        AuthClientErrorCode.mismatchingTenantId,
-        'The provided token does not match the tenant ID.',
-      );
-    }
-
-    return decodedClaims;
   }
 
   /// Creates a new Firebase session cookie with the specified options that can be used for
@@ -147,21 +142,16 @@ class TenantAwareAuth extends _BaseAuth {
   Future<DecodedIdToken> verifySessionCookie(
     String sessionCookie, {
     bool checkRevoked = false,
-  }) async {
-    final decodedClaims = await super.verifySessionCookie(
+  }) {
+    return _verifyDecodedToken(
+      _sessionCookieVerifier,
       sessionCookie,
       checkRevoked: checkRevoked,
+      revocationErrorInfo: AuthClientErrorCode.sessionCookieRevoked,
+      expectedTenantId: tenantId,
+      mismatchingTenantMessage:
+          'The provided session cookie does not match the tenant ID.',
     );
-
-    // Validate tenant ID.
-    if (decodedClaims.firebase.tenant != tenantId) {
-      throw FirebaseAuthAdminException(
-        AuthClientErrorCode.mismatchingTenantId,
-        'The provided session cookie does not match the tenant ID.',
-      );
-    }
-
-    return decodedClaims;
   }
 }
 

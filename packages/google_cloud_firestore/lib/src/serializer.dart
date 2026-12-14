@@ -92,7 +92,9 @@ class Serializer {
         return timestamp._toProto();
 
       case null:
-        return firestore_v1.Value(nullValue: protobuf_v1.NullValue.nullValue);
+        return firestore_v1.Value(
+          nullValue: protobuf_v1.WktNullValue.nullValue,
+        );
 
       case VectorValue():
         return value._toProto(this);

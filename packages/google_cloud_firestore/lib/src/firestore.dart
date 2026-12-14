@@ -267,7 +267,7 @@ class ReadOnlyTransactionOptions extends TransactionOptions {
   ///
   /// [readTime] Reads documents at the given time. This may not be older than
   /// 270 seconds.
-  ReadOnlyTransactionOptions({Timestamp? readTime}) : _readTime = readTime;
+  ReadOnlyTransactionOptions({this._readTime});
 
   @override
   bool readOnly = true;
@@ -287,8 +287,7 @@ class ReadWriteTransactionOptions extends TransactionOptions {
   ///
   /// [maxAttempts] The maximum number of attempts for this transaction.
   /// Defaults to 5.
-  ReadWriteTransactionOptions({int maxAttempts = 5})
-    : _maxAttempts = maxAttempts;
+  ReadWriteTransactionOptions({this._maxAttempts = 5});
 
   final int _maxAttempts;
 
@@ -370,12 +369,29 @@ class Firestore {
   ///
   /// Checks the cache, then an explicitly configured ID, then the synchronous
   /// discovery strategies. The async strategies (gcloud CLI, metadata server)
-  /// are handled by `_run()` and cached after the first API call, so this is
-  /// null on a fresh instance that relies on them.
+  /// are handled by [FirestoreHttpClient.resolveProjectId] and cached, so this
+  /// is null on a fresh instance that relies on them until [_initializeIfNeeded]
+  /// or the first API call completes.
   String? get _knownProjectId {
     return _firestoreClient.cachedProjectId ??
         _settings.projectId ??
         _firestoreClient.getProjectId();
+  }
+
+  /// Resolves the project ID before code that builds resource names
+  /// synchronously, such as a commit request or a query's parent path.
+  ///
+  /// Mirrors Node's `Firestore.initializeIfNeeded()`: [projectId] throws until
+  /// the ID is known, and only the async strategies (gcloud CLI, metadata
+  /// server) can find it on a fresh instance with no configured ID.
+  ///
+  /// Returns null when the ID is already known, so callers write
+  /// `if (firestore._initializeIfNeeded() case final pending?) await pending;`
+  /// and a request whose project is known is still built synchronously,
+  /// before the caller's next statement can change the data it reads.
+  Future<void>? _initializeIfNeeded() {
+    if (_knownProjectId != null) return null;
+    return _firestoreClient.resolveProjectId();
   }
 
   /// Returns the Database ID for this Firestore instance.

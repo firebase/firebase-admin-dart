@@ -30,7 +30,7 @@ firestore_v1.BatchGetDocumentsResponse createFoundResponse({
   required Map<String, Object?> fields,
   required Firestore firestore,
 }) {
-  final now = protobuf_v1.Timestamp(
+  final now = protobuf_v1.WktTimestamp(
     seconds: DateTime.now().millisecondsSinceEpoch ~/ 1000,
   );
   return firestore_v1.BatchGetDocumentsResponse(
@@ -52,7 +52,7 @@ firestore_v1.BatchGetDocumentsResponse createFoundResponse({
 firestore_v1.BatchGetDocumentsResponse createMissingResponse(
   String documentPath,
 ) {
-  final now = protobuf_v1.Timestamp(
+  final now = protobuf_v1.WktTimestamp(
     seconds: DateTime.now().millisecondsSinceEpoch ~/ 1000,
   );
   return firestore_v1.BatchGetDocumentsResponse(

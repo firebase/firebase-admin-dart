@@ -32,8 +32,8 @@ class DocumentSnapshot<T> {
     required this.readTime,
     required this.createTime,
     required this.updateTime,
-    required firestore_v1.MapValue? fieldsProto,
-  }) : _fieldsProto = fieldsProto;
+    required this._fieldsProto,
+  });
 
   factory DocumentSnapshot._fromObject(
     DocumentReference<T> ref,
@@ -133,7 +133,7 @@ class DocumentSnapshot<T> {
 
   static DocumentSnapshot<DocumentData> _fromDocument(
     firestore_v1.Document document,
-    protobuf_v1.Timestamp? readTime,
+    protobuf_v1.WktTimestamp? readTime,
     Firestore firestore,
   ) {
     final ref = DocumentReference<DocumentData>._(
@@ -153,7 +153,7 @@ class DocumentSnapshot<T> {
 
   static DocumentSnapshot<DocumentData> _missing(
     String document,
-    protobuf_v1.Timestamp? readTime,
+    protobuf_v1.WktTimestamp? readTime,
     Firestore firestore,
   ) {
     final ref = DocumentReference<DocumentData>._(

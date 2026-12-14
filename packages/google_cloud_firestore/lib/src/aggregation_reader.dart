@@ -53,6 +53,10 @@ class _AggregationReader {
   /// Returns a [_AggregationReaderResponse] containing both the aggregation results
   /// and the transaction ID (if one was started or provided).
   Future<_AggregationReaderResponse> _get() async {
+    if (aggregateQuery.query.firestore._initializeIfNeeded()
+        case final pending?) {
+      await pending;
+    }
     final request = aggregateQuery._toProto(
       parent: aggregateQuery.query._buildProtoParentPath(),
       transactionId: transactionId,

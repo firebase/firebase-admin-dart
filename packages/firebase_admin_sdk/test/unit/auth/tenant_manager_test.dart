@@ -12,9 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import 'dart:async';
 import 'dart:convert';
 
-import 'package:firebase_admin_sdk/firebase_admin_sdk.dart';
+import 'package:firebase_admin_sdk/src/app.dart';
 import 'package:firebase_admin_sdk/src/auth.dart';
 import 'package:googleapis/identitytoolkit/v2.dart' as auth2;
 import 'package:http/http.dart';
@@ -1656,6 +1657,917 @@ void main() {
           expect(result.uid, equals('test-uid-123'));
         },
       );
+
+      test(
+        'throws mismatching-tenant-id before calling getUser when checkRevoked is true',
+        () async {
+          await _runWithCleanEnv(() async {
+            const tenantId = 'test-tenant-id';
+            final mockSessionCookieVerifier = MockFirebaseTokenVerifier();
+            when(
+              () =>
+                  mockSessionCookieVerifier.verifyJWT(any(), isEmulator: false),
+            ).thenAnswer(
+              (_) async => _createDecodedToken(
+                issuer: 'https://session.firebase.google.com/$projectId',
+                tenantId: 'other-tenant-id',
+              ),
+            );
+
+            final clientMock = MockAuthClient();
+            final app = createApp(
+              client: clientMock,
+              name: 'test-verify-cookie-mismatch-check-revoked',
+            );
+            final tenantAuth = TenantAwareAuth.internal(
+              app,
+              tenantId,
+              sessionCookieVerifier: mockSessionCookieVerifier,
+            );
+
+            await expectLater(
+              () => tenantAuth.verifySessionCookie(
+                'mock-cookie',
+                checkRevoked: true,
+              ),
+              throwsA(
+                isA<FirebaseAuthAdminException>()
+                    .having((e) => e.code, 'code', 'auth/mismatching-tenant-id')
+                    .having(
+                      (e) => e.message,
+                      'message',
+                      'The provided session cookie does not match the tenant ID.',
+                    ),
+              ),
+            );
+            verifyNever(() => clientMock.send(any()));
+          });
+        },
+      );
+
+      test(
+        'throws mismatching-tenant-id for root session cookie before calling getUser in emulator mode',
+        () async {
+          await runZoned(
+            zoneValues: {
+              envSymbol: {
+                Environment.firebaseAuthEmulatorHost: '127.0.0.1:9099',
+              },
+            },
+            () async {
+              const tenantId = 'test-tenant-id';
+              final mockSessionCookieVerifier = MockFirebaseTokenVerifier();
+              when(
+                () => mockSessionCookieVerifier.verifyJWT(
+                  any(),
+                  isEmulator: true,
+                ),
+              ).thenAnswer(
+                (_) async => _createDecodedToken(
+                  issuer: 'https://session.firebase.google.com/$projectId',
+                ),
+              );
+
+              final clientMock = MockAuthClient();
+              final app = createApp(
+                client: clientMock,
+                name: 'test-verify-cookie-root-emulator',
+              );
+              final tenantAuth = TenantAwareAuth.internal(
+                app,
+                tenantId,
+                sessionCookieVerifier: mockSessionCookieVerifier,
+              );
+
+              await expectLater(
+                () => tenantAuth.verifySessionCookie('mock-cookie'),
+                throwsA(
+                  isA<FirebaseAuthAdminException>()
+                      .having(
+                        (e) => e.code,
+                        'code',
+                        'auth/mismatching-tenant-id',
+                      )
+                      .having(
+                        (e) => e.message,
+                        'message',
+                        'The provided session cookie does not match the tenant ID.',
+                      ),
+                ),
+              );
+              verifyNever(() => clientMock.send(any()));
+            },
+          );
+        },
+      );
+    });
+
+    group('v1 tenant-scoped request routing', () {
+      const tenantId = 'test-tenant-id';
+      const tenantBasePath = '/v1/projects/$projectId/tenants/$tenantId';
+
+      test('createUser routes signUp and lookup to tenant endpoints', () async {
+        await _runWithCleanEnv(() async {
+          final recorded = _createRecordedTenantAuth(
+            tenantId,
+            responseBuilder: (request) => request.url.path.endsWith('/accounts')
+                ? {'localId': 'user-1'}
+                : _singleUserLookupResponse('user-1', tenantId: tenantId),
+          );
+
+          final user = await recorded.auth.createUser(
+            CreateRequest(email: 'user@example.com'),
+          );
+
+          expect(user.uid, equals('user-1'));
+          expect(user.tenantId, equals(tenantId));
+          expect(
+            recorded.requests.map((r) => '${r.method} ${r.url.path}'),
+            equals([
+              'POST $tenantBasePath/accounts',
+              'POST $tenantBasePath/accounts:lookup',
+            ]),
+          );
+          expect(recorded.bodies[0], containsPair('email', 'user@example.com'));
+          expect(recorded.bodies[0], isNot(contains('tenantId')));
+          expect(recorded.bodies[1], containsPair('localId', ['user-1']));
+        });
+      });
+
+      test('lookup methods route accounts:lookup to tenant endpoint', () async {
+        await _runWithCleanEnv(() async {
+          final recorded = _createRecordedTenantAuth(
+            tenantId,
+            responseBuilder: (_) =>
+                _singleUserLookupResponse('user-1', tenantId: tenantId),
+          );
+
+          final user = await recorded.auth.getUser('user-1');
+          await recorded.auth.getUserByEmail('user@example.com');
+          await recorded.auth.getUserByPhoneNumber('+15555550100');
+          await recorded.auth.getUserByProviderUid(
+            providerId: 'google.com',
+            uid: 'provider-uid-1',
+          );
+          final batchResult = await recorded.auth.getUsers([
+            UidIdentifier(uid: 'user-1'),
+          ]);
+
+          expect(user.uid, equals('user-1'));
+          expect(user.tenantId, equals(tenantId));
+          expect(batchResult.users.single.uid, equals('user-1'));
+          expect(
+            recorded.requests.map((r) => '${r.method} ${r.url.path}'),
+            equals(List.filled(5, 'POST $tenantBasePath/accounts:lookup')),
+          );
+          expect(recorded.bodies[0], containsPair('localId', ['user-1']));
+          expect(
+            recorded.bodies[1],
+            containsPair('email', ['user@example.com']),
+          );
+          expect(
+            recorded.bodies[2],
+            containsPair('phoneNumber', ['+15555550100']),
+          );
+          expect(
+            recorded.bodies[3],
+            containsPair('federatedUserId', [
+              {'providerId': 'google.com', 'rawId': 'provider-uid-1'},
+            ]),
+          );
+          expect(recorded.bodies[4], containsPair('localId', ['user-1']));
+        });
+      });
+
+      test('updateUser routes update and lookup to tenant endpoints', () async {
+        await _runWithCleanEnv(() async {
+          final recorded = _createRecordedTenantAuth(
+            tenantId,
+            responseBuilder: (request) =>
+                request.url.path.endsWith('accounts:update')
+                ? {'localId': 'user-1'}
+                : _singleUserLookupResponse('user-1', tenantId: tenantId),
+          );
+
+          await recorded.auth.updateUser(
+            'user-1',
+            UpdateRequest(displayName: 'Updated Name'),
+          );
+
+          expect(
+            recorded.requests.map((r) => '${r.method} ${r.url.path}'),
+            equals([
+              'POST $tenantBasePath/accounts:update',
+              'POST $tenantBasePath/accounts:lookup',
+            ]),
+          );
+          expect(recorded.bodies[0], containsPair('localId', 'user-1'));
+          expect(
+            recorded.bodies[0],
+            containsPair('displayName', 'Updated Name'),
+          );
+          expect(recorded.bodies[1], containsPair('localId', ['user-1']));
+        });
+      });
+
+      test('setCustomUserClaims routes update to tenant endpoint', () async {
+        await _runWithCleanEnv(() async {
+          final recorded = _createRecordedTenantAuth(
+            tenantId,
+            responseBuilder: (_) => {'localId': 'user-1'},
+          );
+
+          await recorded.auth.setCustomUserClaims(
+            'user-1',
+            customUserClaims: {'role': 'admin'},
+          );
+
+          expect(
+            recorded.requests.map((r) => '${r.method} ${r.url.path}'),
+            equals(['POST $tenantBasePath/accounts:update']),
+          );
+          expect(recorded.bodies.single, containsPair('localId', 'user-1'));
+          expect(
+            recorded.bodies.single,
+            containsPair('customAttributes', jsonEncode({'role': 'admin'})),
+          );
+        });
+      });
+
+      test('revokeRefreshTokens routes update to tenant endpoint', () async {
+        await _runWithCleanEnv(() async {
+          final recorded = _createRecordedTenantAuth(
+            tenantId,
+            responseBuilder: (_) => {'localId': 'user-1'},
+          );
+
+          await recorded.auth.revokeRefreshTokens('user-1');
+
+          expect(
+            recorded.requests.map((r) => '${r.method} ${r.url.path}'),
+            equals(['POST $tenantBasePath/accounts:update']),
+          );
+          expect(recorded.bodies.single, containsPair('localId', 'user-1'));
+          expect(recorded.bodies.single, contains('validSince'));
+        });
+      });
+
+      test('deleteUser routes delete to tenant endpoint', () async {
+        await _runWithCleanEnv(() async {
+          final recorded = _createRecordedTenantAuth(tenantId);
+
+          await recorded.auth.deleteUser('user-1');
+
+          expect(
+            recorded.requests.map((r) => '${r.method} ${r.url.path}'),
+            equals(['POST $tenantBasePath/accounts:delete']),
+          );
+          expect(recorded.bodies.single, containsPair('localId', 'user-1'));
+        });
+      });
+
+      test('deleteUsers routes batchDelete to tenant endpoint', () async {
+        await _runWithCleanEnv(() async {
+          final recorded = _createRecordedTenantAuth(tenantId);
+
+          final result = await recorded.auth.deleteUsers(['user-1', 'user-2']);
+
+          expect(result.successCount, equals(2));
+          expect(
+            recorded.requests.map((r) => '${r.method} ${r.url.path}'),
+            equals(['POST $tenantBasePath/accounts:batchDelete']),
+          );
+          expect(
+            recorded.bodies.single,
+            containsPair('localIds', ['user-1', 'user-2']),
+          );
+          expect(recorded.bodies.single, containsPair('force', true));
+        });
+      });
+
+      test('listUsers routes batchGet to tenant endpoint', () async {
+        await _runWithCleanEnv(() async {
+          final recorded = _createRecordedTenantAuth(
+            tenantId,
+            responseBuilder: (_) => {
+              'users': [
+                {
+                  'localId': 'user-1',
+                  'email': 'user@example.com',
+                  'tenantId': tenantId,
+                  'createdAt': '1234567890000',
+                },
+              ],
+              'nextPageToken': 'next-token',
+            },
+          );
+
+          final result = await recorded.auth.listUsers(
+            maxResults: 10,
+            pageToken: 'page-1',
+          );
+
+          expect(result.users.single.uid, equals('user-1'));
+          expect(result.pageToken, equals('next-token'));
+          expect(
+            recorded.requests.map((r) => '${r.method} ${r.url.path}'),
+            equals(['GET $tenantBasePath/accounts:batchGet']),
+          );
+          expect(recorded.bodies.single, isNull);
+          expect(
+            recorded.requests.single.url.queryParameters,
+            containsPair('maxResults', '10'),
+          );
+          expect(
+            recorded.requests.single.url.queryParameters,
+            containsPair('nextPageToken', 'page-1'),
+          );
+          expect(
+            recorded.requests.single.url.queryParameters,
+            isNot(contains('tenantId')),
+          );
+        });
+      });
+
+      test('importUsers routes batchCreate to tenant endpoint', () async {
+        await _runWithCleanEnv(() async {
+          final recorded = _createRecordedTenantAuth(tenantId);
+
+          final result = await recorded.auth.importUsers([
+            UserImportRecord(uid: 'user-1', email: 'u1@example.com'),
+            UserImportRecord(
+              uid: 'user-2',
+              email: 'u2@example.com',
+              tenantId: tenantId,
+            ),
+          ]);
+
+          expect(result.successCount, equals(2));
+          expect(result.failureCount, equals(0));
+          expect(
+            recorded.requests.map((r) => '${r.method} ${r.url.path}'),
+            equals(['POST $tenantBasePath/accounts:batchCreate']),
+          );
+          expect(recorded.bodies.single, isNot(contains('tenantId')));
+          final uploadedUsers = recorded.bodies.single?['users'] as List?;
+          expect(uploadedUsers, hasLength(2));
+          expect(uploadedUsers?[0], containsPair('localId', 'user-1'));
+          expect(uploadedUsers?[1], containsPair('localId', 'user-2'));
+          expect(uploadedUsers?[1], containsPair('tenantId', tenantId));
+        });
+      });
+
+      test(
+        'importUsers throws mismatching-tenant-id before calling backend when a record has a different tenantId',
+        () async {
+          await _runWithCleanEnv(() async {
+            final recorded = _createRecordedTenantAuth(tenantId);
+
+            await expectLater(
+              () => recorded.auth.importUsers([
+                UserImportRecord(
+                  uid: 'user-1',
+                  email: 'u1@example.com',
+                  tenantId: tenantId,
+                ),
+                UserImportRecord(
+                  uid: 'user-2',
+                  email: 'u2@example.com',
+                  tenantId: 'other-tenant-id',
+                ),
+              ]),
+              throwsA(
+                isA<FirebaseAuthAdminException>()
+                    .having((e) => e.code, 'code', 'auth/mismatching-tenant-id')
+                    .having(
+                      (e) => e.message,
+                      'message',
+                      'UserRecord of index "1" has mismatching tenant ID "other-tenant-id"',
+                    ),
+              ),
+            );
+            expect(recorded.requests, isEmpty);
+          });
+        },
+      );
+
+      test(
+        'importUsers reports invalid-tenant-id without calling backend when a record has an empty tenantId',
+        () async {
+          await _runWithCleanEnv(() async {
+            final recorded = _createRecordedTenantAuth(tenantId);
+
+            final result = await recorded.auth.importUsers([
+              UserImportRecord(
+                uid: 'user-1',
+                email: 'u1@example.com',
+                tenantId: '',
+              ),
+            ]);
+
+            expect(result.successCount, equals(0));
+            expect(result.failureCount, equals(1));
+            expect(result.errors, hasLength(1));
+            expect(result.errors.single.index, equals(0));
+            expect(
+              result.errors.single.error.code,
+              equals('auth/invalid-tenant-id'),
+            );
+            expect(recorded.requests, isEmpty);
+          });
+        },
+      );
+
+      test(
+        'generate email action links route sendOobCode to tenant endpoint',
+        () async {
+          await _runWithCleanEnv(() async {
+            final recorded = _createRecordedTenantAuth(
+              tenantId,
+              responseBuilder: (_) => {'oobLink': 'https://example.com/oob'},
+            );
+            final settings = ActionCodeSettings(
+              url: 'https://example.com/finish',
+              handleCodeInApp: true,
+            );
+
+            final resetLink = await recorded.auth.generatePasswordResetLink(
+              'user@example.com',
+            );
+            final verifyLink = await recorded.auth
+                .generateEmailVerificationLink('user@example.com');
+            final changeEmailLink = await recorded.auth
+                .generateVerifyAndChangeEmailLink(
+                  'user@example.com',
+                  'new@example.com',
+                );
+            final signInLink = await recorded.auth.generateSignInWithEmailLink(
+              'user@example.com',
+              settings,
+            );
+
+            expect([
+              resetLink,
+              verifyLink,
+              changeEmailLink,
+              signInLink,
+            ], equals(List.filled(4, 'https://example.com/oob')));
+            expect(
+              recorded.requests.map((r) => '${r.method} ${r.url.path}'),
+              equals(
+                List.filled(4, 'POST $tenantBasePath/accounts:sendOobCode'),
+              ),
+            );
+            expect(
+              recorded.bodies.map((b) => b?['requestType']),
+              equals([
+                'PASSWORD_RESET',
+                'VERIFY_EMAIL',
+                'VERIFY_AND_CHANGE_EMAIL',
+                'EMAIL_SIGNIN',
+              ]),
+            );
+            for (final body in recorded.bodies) {
+              expect(body, containsPair('email', 'user@example.com'));
+              expect(body, containsPair('returnOobLink', true));
+              expect(body, isNot(contains('tenantId')));
+            }
+            expect(
+              recorded.bodies[2],
+              containsPair('newEmail', 'new@example.com'),
+            );
+            expect(
+              recorded.bodies[3],
+              containsPair('continueUrl', 'https://example.com/finish'),
+            );
+            expect(
+              recorded.bodies[3],
+              containsPair('canHandleCodeInApp', true),
+            );
+          });
+        },
+      );
+
+      test(
+        'createSessionCookie routes to tenant createSessionCookie endpoint',
+        () async {
+          await _runWithCleanEnv(() async {
+            final mockIdTokenVerifier = MockFirebaseTokenVerifier();
+            when(
+              () => mockIdTokenVerifier.verifyJWT(any(), isEmulator: false),
+            ).thenAnswer((_) async => _createDecodedToken(tenantId: tenantId));
+            final recorded = _createRecordedTenantAuth(
+              tenantId,
+              responseBuilder: (_) => {
+                'sessionCookie': 'tenant-session-cookie',
+              },
+              idTokenVerifier: mockIdTokenVerifier,
+            );
+
+            final cookie = await recorded.auth.createSessionCookie(
+              'valid-tenant-id-token',
+              const SessionCookieOptions(expiresIn: 3600000),
+            );
+
+            expect(cookie, equals('tenant-session-cookie'));
+            expect(
+              recorded.requests.map((r) => '${r.method} ${r.url.path}'),
+              equals(['POST $tenantBasePath:createSessionCookie']),
+            );
+            expect(
+              recorded.bodies.single,
+              containsPair('idToken', 'valid-tenant-id-token'),
+            );
+            expect(
+              recorded.bodies.single,
+              containsPair('validDuration', '3600'),
+            );
+            expect(recorded.bodies.single, isNot(contains('tenantId')));
+          });
+        },
+      );
+
+      test(
+        'createSessionCookie rejects mismatching or root token without calling backend',
+        () async {
+          await _runWithCleanEnv(() async {
+            for (final tokenTenantId in ['other-tenant-id', null]) {
+              final mockIdTokenVerifier = MockFirebaseTokenVerifier();
+              when(
+                () => mockIdTokenVerifier.verifyJWT(any(), isEmulator: false),
+              ).thenAnswer(
+                (_) async => _createDecodedToken(tenantId: tokenTenantId),
+              );
+              final recorded = _createRecordedTenantAuth(
+                tenantId,
+                responseBuilder: (_) => {
+                  'sessionCookie': 'should-not-be-returned',
+                },
+                idTokenVerifier: mockIdTokenVerifier,
+              );
+
+              await expectLater(
+                () => recorded.auth.createSessionCookie(
+                  'invalid-tenant-id-token',
+                  const SessionCookieOptions(expiresIn: 3600000),
+                ),
+                throwsA(
+                  isA<FirebaseAuthAdminException>()
+                      .having(
+                        (e) => e.code,
+                        'code',
+                        'auth/mismatching-tenant-id',
+                      )
+                      .having(
+                        (e) => e.message,
+                        'message',
+                        'The provided token does not match the tenant ID.',
+                      ),
+                ),
+              );
+              expect(recorded.requests, isEmpty);
+            }
+          });
+        },
+      );
+
+      test(
+        'verifyIdToken with checkRevoked routes lookup to tenant endpoint',
+        () async {
+          await _runWithCleanEnv(() async {
+            final mockIdTokenVerifier = MockFirebaseTokenVerifier();
+            when(
+              () => mockIdTokenVerifier.verifyJWT(any(), isEmulator: false),
+            ).thenAnswer((_) async => _createDecodedToken(tenantId: tenantId));
+            final recorded = _createRecordedTenantAuth(
+              tenantId,
+              responseBuilder: (_) =>
+                  _singleUserLookupResponse('test-uid-123', tenantId: tenantId),
+              idTokenVerifier: mockIdTokenVerifier,
+            );
+
+            await recorded.auth.verifyIdToken('mock-token', checkRevoked: true);
+
+            expect(
+              recorded.requests.map((r) => '${r.method} ${r.url.path}'),
+              equals(['POST $tenantBasePath/accounts:lookup']),
+            );
+            expect(
+              recorded.bodies.single,
+              containsPair('localId', ['test-uid-123']),
+            );
+          });
+        },
+      );
+
+      test(
+        'verifyIdToken throws mismatching-tenant-id before calling getUser when checkRevoked is true',
+        () async {
+          await _runWithCleanEnv(() async {
+            final mockIdTokenVerifier = MockFirebaseTokenVerifier();
+            when(
+              () => mockIdTokenVerifier.verifyJWT(any(), isEmulator: false),
+            ).thenAnswer(
+              (_) async => _createDecodedToken(tenantId: 'other-tenant-id'),
+            );
+            final recorded = _createRecordedTenantAuth(
+              tenantId,
+              responseBuilder: (_) => _singleUserLookupResponse('test-uid-123'),
+              idTokenVerifier: mockIdTokenVerifier,
+            );
+
+            await expectLater(
+              () =>
+                  recorded.auth.verifyIdToken('mock-token', checkRevoked: true),
+              throwsA(
+                isA<FirebaseAuthAdminException>()
+                    .having((e) => e.code, 'code', 'auth/mismatching-tenant-id')
+                    .having(
+                      (e) => e.message,
+                      'message',
+                      'The provided token does not match the tenant ID.',
+                    ),
+              ),
+            );
+            expect(recorded.requests, isEmpty);
+          });
+        },
+      );
+
+      test(
+        'verifyIdToken throws mismatching-tenant-id for root token before calling getUser in emulator mode',
+        () async {
+          await runZoned(
+            zoneValues: {
+              envSymbol: {
+                Environment.firebaseAuthEmulatorHost: '127.0.0.1:9099',
+              },
+            },
+            () async {
+              final mockIdTokenVerifier = MockFirebaseTokenVerifier();
+              when(
+                () => mockIdTokenVerifier.verifyJWT(any(), isEmulator: true),
+              ).thenAnswer((_) async => _createDecodedToken());
+              final recorded = _createRecordedTenantAuth(
+                tenantId,
+                idTokenVerifier: mockIdTokenVerifier,
+              );
+
+              await expectLater(
+                () => recorded.auth.verifyIdToken('mock-token'),
+                throwsA(
+                  isA<FirebaseAuthAdminException>()
+                      .having(
+                        (e) => e.code,
+                        'code',
+                        'auth/mismatching-tenant-id',
+                      )
+                      .having(
+                        (e) => e.message,
+                        'message',
+                        'The provided token does not match the tenant ID.',
+                      ),
+                ),
+              );
+              expect(recorded.requests, isEmpty);
+            },
+          );
+        },
+      );
+
+      test(
+        'verifySessionCookie with checkRevoked routes lookup to tenant endpoint',
+        () async {
+          await _runWithCleanEnv(() async {
+            final mockSessionCookieVerifier = MockFirebaseTokenVerifier();
+            when(
+              () =>
+                  mockSessionCookieVerifier.verifyJWT(any(), isEmulator: false),
+            ).thenAnswer(
+              (_) async => _createDecodedToken(
+                issuer: 'https://session.firebase.google.com/$projectId',
+                tenantId: tenantId,
+              ),
+            );
+            final recorded = _createRecordedTenantAuth(
+              tenantId,
+              responseBuilder: (_) =>
+                  _singleUserLookupResponse('test-uid-123', tenantId: tenantId),
+              sessionCookieVerifier: mockSessionCookieVerifier,
+            );
+
+            await recorded.auth.verifySessionCookie(
+              'mock-cookie',
+              checkRevoked: true,
+            );
+
+            expect(
+              recorded.requests.map((r) => '${r.method} ${r.url.path}'),
+              equals(['POST $tenantBasePath/accounts:lookup']),
+            );
+            expect(
+              recorded.bodies.single,
+              containsPair('localId', ['test-uid-123']),
+            );
+          });
+        },
+      );
+
+      test(
+        'verifySessionCookie with checkRevoked throws session-cookie-revoked after tenant lookup',
+        () async {
+          await _runWithCleanEnv(() async {
+            final decodedToken = _createDecodedToken(
+              issuer: 'https://session.firebase.google.com/$projectId',
+              tenantId: tenantId,
+            );
+            final mockSessionCookieVerifier = MockFirebaseTokenVerifier();
+            when(
+              () =>
+                  mockSessionCookieVerifier.verifyJWT(any(), isEmulator: false),
+            ).thenAnswer((_) async => decodedToken);
+            final validSinceSecs =
+                decodedToken.authTime.millisecondsSinceEpoch ~/ 1000 + 60;
+            final recorded = _createRecordedTenantAuth(
+              tenantId,
+              responseBuilder: (_) => _singleUserLookupResponse(
+                'test-uid-123',
+                tenantId: tenantId,
+                validSince: '$validSinceSecs',
+              ),
+              sessionCookieVerifier: mockSessionCookieVerifier,
+            );
+
+            await expectLater(
+              () => recorded.auth.verifySessionCookie(
+                'mock-cookie',
+                checkRevoked: true,
+              ),
+              throwsA(
+                isA<FirebaseAuthAdminException>().having(
+                  (e) => e.code,
+                  'code',
+                  'auth/session-cookie-revoked',
+                ),
+              ),
+            );
+            expect(
+              recorded.requests.map((r) => '${r.method} ${r.url.path}'),
+              equals(['POST $tenantBasePath/accounts:lookup']),
+            );
+          });
+        },
+      );
+
+      test(
+        'importUsers throws maximum-user-count-exceeded before validation when total input records exceed 1000',
+        () async {
+          await _runWithCleanEnv(() async {
+            for (final extraTenantId in ['', 'other-tenant-id']) {
+              final recorded = _createRecordedTenantAuth(tenantId);
+              final users = [
+                for (var i = 0; i < 1000; i++)
+                  UserImportRecord(uid: 'user-$i', email: 'u$i@example.com'),
+                UserImportRecord(
+                  uid: 'extra-user',
+                  email: 'extra@example.com',
+                  tenantId: extraTenantId,
+                ),
+              ];
+
+              await expectLater(
+                () => recorded.auth.importUsers(users),
+                throwsA(
+                  isA<FirebaseAuthAdminException>().having(
+                    (e) => e.code,
+                    'code',
+                    'auth/maximum-user-count-exceeded',
+                  ),
+                ),
+              );
+              expect(recorded.requests, isEmpty);
+            }
+          });
+        },
+      );
+    });
+
+    group('v1 root project request routing', () {
+      const projectBasePath = '/v1/projects/$projectId';
+
+      test('routes root Auth v1 calls to project-scoped endpoints', () async {
+        await _runWithCleanEnv(() async {
+          final recorded = _recordAuthRequests((request) {
+            final path = request.url.path;
+            if (path.endsWith('/accounts')) {
+              return {'localId': 'root-user-1'};
+            }
+            if (path.endsWith('accounts:update')) {
+              return {'localId': 'root-user-1'};
+            }
+            if (path.endsWith('accounts:lookup')) {
+              return _singleUserLookupResponse('root-user-1');
+            }
+            if (path.endsWith('accounts:sendOobCode')) {
+              return {'oobLink': 'https://example.com/oob'};
+            }
+            if (path.endsWith(':createSessionCookie')) {
+              return {'sessionCookie': 'root-session-cookie'};
+            }
+            return <String, Object?>{};
+          });
+          final app = createApp(
+            client: recorded.client,
+            name: 'test-root-v1-routing',
+          );
+          final auth = Auth.internal(app);
+
+          await auth.createUser(CreateRequest(email: 'root@example.com'));
+          await auth.getUser('root-user-1');
+          await auth.getUsers([UidIdentifier(uid: 'root-user-1')]);
+          await auth.updateUser(
+            'root-user-1',
+            UpdateRequest(displayName: 'Root'),
+          );
+          await auth.setCustomUserClaims(
+            'root-user-1',
+            customUserClaims: {'admin': true},
+          );
+          await auth.revokeRefreshTokens('root-user-1');
+          await auth.generatePasswordResetLink('root@example.com');
+          await auth.deleteUser('root-user-1');
+          await auth.deleteUsers(['root-user-1']);
+          await auth.listUsers();
+          await auth.importUsers([
+            UserImportRecord(uid: 'root-user-1', email: 'root@example.com'),
+          ]);
+          await auth.createSessionCookie(
+            'root-id-token',
+            const SessionCookieOptions(expiresIn: 3600000),
+          );
+
+          expect(
+            recorded.requests.map((r) => '${r.method} ${r.url.path}'),
+            equals([
+              'POST $projectBasePath/accounts',
+              'POST $projectBasePath/accounts:lookup',
+              'POST $projectBasePath/accounts:lookup',
+              'POST $projectBasePath/accounts:lookup',
+              'POST $projectBasePath/accounts:update',
+              'POST $projectBasePath/accounts:lookup',
+              'POST $projectBasePath/accounts:update',
+              'POST $projectBasePath/accounts:update',
+              'POST $projectBasePath/accounts:sendOobCode',
+              'POST $projectBasePath/accounts:delete',
+              'POST $projectBasePath/accounts:batchDelete',
+              'GET $projectBasePath/accounts:batchGet',
+              'POST $projectBasePath/accounts:batchCreate',
+              'POST $projectBasePath:createSessionCookie',
+            ]),
+          );
+          expect(
+            recorded.requests[11].url.queryParameters,
+            isNot(contains('tenantId')),
+          );
+          expect(recorded.bodies[13], containsPair('validDuration', '3600'));
+        });
+      });
+
+      test(
+        'importUsers reports invalid-tenant-id without calling backend when records have empty or malformed tenantId',
+        () async {
+          await _runWithCleanEnv(() async {
+            final recorded = _recordAuthRequests((_) => <String, Object?>{});
+            final app = createApp(
+              client: recorded.client,
+              name: 'test-root-v1-import-users-invalid-tenant',
+            );
+            final auth = Auth.internal(app);
+
+            final result = await auth.importUsers([
+              UserImportRecord(
+                uid: 'root-user-1',
+                email: 'root1@example.com',
+                tenantId: '',
+              ),
+              UserImportRecord(
+                uid: 'root-user-2',
+                email: 'root2@example.com',
+                tenantId: 'tenant/1',
+              ),
+            ]);
+
+            expect(result.successCount, equals(0));
+            expect(result.failureCount, equals(2));
+            expect(result.errors.map((e) => e.index), equals([0, 1]));
+            expect(
+              result.errors.map((e) => e.error.code),
+              equals(['auth/invalid-tenant-id', 'auth/invalid-tenant-id']),
+            );
+            expect(recorded.requests, isEmpty);
+          });
+        },
+      );
     });
   });
 
@@ -1903,4 +2815,109 @@ FirebaseApp _createMockApp() {
       ),
     ),
   );
+}
+
+Future<T> _runWithCleanEnv<T>(Future<T> Function() body) =>
+    runZoned(body, zoneValues: const {envSymbol: <String, String>{}});
+
+({
+  MockAuthClient client,
+  List<BaseRequest> requests,
+  List<Map<String, Object?>?> bodies,
+})
+_recordAuthRequests(
+  Map<String, Object?> Function(BaseRequest request) responseBuilder,
+) {
+  final clientMock = MockAuthClient();
+  final requests = <BaseRequest>[];
+  final bodies = <Map<String, Object?>?>[];
+
+  when(() => clientMock.send(any())).thenAnswer((invocation) async {
+    final request = invocation.positionalArguments.single as BaseRequest;
+    final rawBody = await request.finalize().bytesToString();
+    requests.add(request);
+    bodies.add(
+      rawBody.isEmpty ? null : jsonDecode(rawBody) as Map<String, Object?>,
+    );
+    final responseBody = responseBuilder(request);
+    return StreamedResponse(
+      Stream.value(utf8.encode(jsonEncode(responseBody))),
+      200,
+      headers: {'content-type': 'application/json'},
+    );
+  });
+
+  return (client: clientMock, requests: requests, bodies: bodies);
+}
+
+var _recordedTenantAuthCounter = 0;
+
+({
+  TenantAwareAuth auth,
+  List<BaseRequest> requests,
+  List<Map<String, Object?>?> bodies,
+})
+_createRecordedTenantAuth(
+  String tenantId, {
+  Map<String, Object?> Function(BaseRequest request)? responseBuilder,
+  FirebaseTokenVerifier? idTokenVerifier,
+  FirebaseTokenVerifier? sessionCookieVerifier,
+}) {
+  final recorded = _recordAuthRequests(
+    responseBuilder ?? (_) => <String, Object?>{},
+  );
+  final app = createApp(
+    client: recorded.client,
+    name: 'test-tenant-v1-${_recordedTenantAuthCounter++}',
+  );
+  final auth = idTokenVerifier != null || sessionCookieVerifier != null
+      ? TenantAwareAuth.internal(
+          app,
+          tenantId,
+          idTokenVerifier: idTokenVerifier,
+          sessionCookieVerifier: sessionCookieVerifier,
+        )
+      : Auth.internal(app).tenantManager.authForTenant(tenantId);
+  return (auth: auth, requests: recorded.requests, bodies: recorded.bodies);
+}
+
+Map<String, Object?> _singleUserLookupResponse(
+  String uid, {
+  String? tenantId,
+  String? validSince,
+}) {
+  return {
+    'users': [
+      {
+        'localId': uid,
+        'email': 'user@example.com',
+        'disabled': false,
+        'createdAt': '1234567890000',
+        'tenantId': ?tenantId,
+        'validSince': ?validSince,
+      },
+    ],
+  };
+}
+
+DecodedIdToken _createDecodedToken({
+  String uid = 'test-uid-123',
+  String issuer = 'https://securetoken.google.com/$projectId',
+  String? tenantId,
+}) {
+  final nowSecs = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+  return DecodedIdToken.fromMap({
+    'sub': uid,
+    'uid': uid,
+    'aud': projectId,
+    'iss': issuer,
+    'iat': nowSecs,
+    'exp': nowSecs + 3600,
+    'auth_time': nowSecs,
+    'firebase': <String, dynamic>{
+      'identities': <String, dynamic>{},
+      'sign_in_provider': 'custom',
+      'tenant': ?tenantId,
+    },
+  });
 }

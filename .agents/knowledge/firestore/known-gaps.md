@@ -17,7 +17,7 @@ sources:
     title: The Dart `Settings.ignoreUndefinedProperties` field
   - id: null-encoding
     resource: ../../../packages/google_cloud_firestore/lib/src/serializer.dart
-    symbol: "firestore_v1.Value(nullValue: protobuf_v1.NullValue.nullValue)"
+    symbol: "nullValue: protobuf_v1.WktNullValue.nullValue"
     title: "`null` always encoded as `nullValue`"
   - id: node-setting
     resource: https://github.com/googleapis/google-cloud-node/blob/main/handwritten/firestore/types/firestore.d.ts

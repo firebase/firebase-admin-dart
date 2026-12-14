@@ -382,20 +382,13 @@ abstract class _BaseAuth {
   Future<DecodedIdToken> verifyIdToken(
     String idToken, {
     bool checkRevoked = false,
-  }) async {
-    final isEmulator = Environment.isAuthEmulatorEnabled();
-    final decodedIdToken = await _idTokenVerifier.verifyJWT(
+  }) {
+    return _verifyDecodedToken(
+      _idTokenVerifier,
       idToken,
-      isEmulator: isEmulator,
+      checkRevoked: checkRevoked,
+      revocationErrorInfo: AuthClientErrorCode.idTokenRevoked,
     );
-    // Whether to check if the token was revoked.
-    if (checkRevoked || isEmulator) {
-      return _verifyDecodedJWTNotRevokedOrDisabled(
-        decodedIdToken,
-        AuthClientErrorCode.idTokenRevoked,
-      );
-    }
-    return decodedIdToken;
   }
 
   /// Revokes all refresh tokens for an existing user.
@@ -434,20 +427,43 @@ abstract class _BaseAuth {
   Future<DecodedIdToken> verifySessionCookie(
     String sessionCookie, {
     bool checkRevoked = false,
+  }) {
+    return _verifyDecodedToken(
+      _sessionCookieVerifier,
+      sessionCookie,
+      checkRevoked: checkRevoked,
+      revocationErrorInfo: AuthClientErrorCode.sessionCookieRevoked,
+    );
+  }
+
+  Future<DecodedIdToken> _verifyDecodedToken(
+    FirebaseTokenVerifier verifier,
+    String token, {
+    required bool checkRevoked,
+    required AuthClientErrorCode revocationErrorInfo,
+    String? expectedTenantId,
+    String? mismatchingTenantMessage,
   }) async {
     final isEmulator = Environment.isAuthEmulatorEnabled();
-    final decodedIdToken = await _sessionCookieVerifier.verifyJWT(
-      sessionCookie,
+    final decodedIdToken = await verifier.verifyJWT(
+      token,
       isEmulator: isEmulator,
     );
+
+    if (expectedTenantId != null &&
+        decodedIdToken.firebase.tenant != expectedTenantId) {
+      throw FirebaseAuthAdminException(
+        AuthClientErrorCode.mismatchingTenantId,
+        mismatchingTenantMessage,
+      );
+    }
 
     if (checkRevoked || isEmulator) {
       return _verifyDecodedJWTNotRevokedOrDisabled(
         decodedIdToken,
-        AuthClientErrorCode.sessionCookieRevoked,
+        revocationErrorInfo,
       );
     }
-
     return decodedIdToken;
   }
 

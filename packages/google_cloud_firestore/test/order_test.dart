@@ -26,10 +26,10 @@ void main() {
     group('compare()', () {
       test('compares null values', () {
         final left = firestore_v1.Value(
-          nullValue: protobuf_v1.NullValue.nullValue,
+          nullValue: protobuf_v1.WktNullValue.nullValue,
         );
         final right = firestore_v1.Value(
-          nullValue: protobuf_v1.NullValue.nullValue,
+          nullValue: protobuf_v1.WktNullValue.nullValue,
         );
         expect(compare(left, right), equals(0));
       });
@@ -92,10 +92,10 @@ void main() {
 
       test('compares timestamp values', () {
         final left = firestore_v1.Value(
-          timestampValue: protobuf_v1.Timestamp(seconds: 1577836800),
+          timestampValue: protobuf_v1.WktTimestamp(seconds: 1577836800),
         ); // 2020-01-01
         final right = firestore_v1.Value(
-          timestampValue: protobuf_v1.Timestamp(seconds: 1609459200),
+          timestampValue: protobuf_v1.WktTimestamp(seconds: 1609459200),
         ); // 2021-01-01
 
         expect(compare(left, right), lessThan(0));
@@ -211,12 +211,12 @@ void main() {
 
       test('cross-type ordering', () {
         final nullValue = firestore_v1.Value(
-          nullValue: protobuf_v1.NullValue.nullValue,
+          nullValue: protobuf_v1.WktNullValue.nullValue,
         );
         final boolValue = firestore_v1.Value(booleanValue: true);
         final numberValue = firestore_v1.Value(integerValue: 1);
         final timestampValue = firestore_v1.Value(
-          timestampValue: protobuf_v1.Timestamp(seconds: 1609459200),
+          timestampValue: protobuf_v1.WktTimestamp(seconds: 1609459200),
         );
         final stringValue = firestore_v1.Value(stringValue: 'a');
         final blobValue = firestore_v1.Value(
