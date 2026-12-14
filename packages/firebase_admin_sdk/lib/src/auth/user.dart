@@ -292,9 +292,11 @@ abstract class MultiFactorInfo {
         ),
       ),
       displayName = response.displayName,
+      // Identity Toolkit returns `enrolledAt` as an RFC 3339 timestamp, the
+      // format `UpdateMultiFactorInfoRequest` also sends.
       enrollmentTime = response.enrolledAt
-          .let(int.parse)
-          .let(DateTime.fromMillisecondsSinceEpoch);
+          .let<DateTime?>(DateTime.tryParse)
+          ?.toUtc();
 
   /// Initializes the MultiFactorInfo associated subclass using the server side.
   /// If no MultiFactorInfo is associated with the response, null is returned.
@@ -333,7 +335,7 @@ abstract class MultiFactorInfo {
   /// For TOTP second factors, this is `totp`.
   MultiFactorId get factorId;
 
-  /// The optional date the second factor was enrolled, formatted as a UTC string.
+  /// The time the second factor was enrolled, in UTC, if available.
   final DateTime? enrollmentTime;
 
   /// Returns a JSON-serializable representation of this object.

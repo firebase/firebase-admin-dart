@@ -138,6 +138,28 @@ void main() {
         ),
         [(phoneNumber, 'home phone')],
       );
+
+      // Only update requests accept an explicit enrollment time.
+      final enrollmentTime = DateTime.utc(2024, 1, 2, 3, 4, 5, 123);
+      final updatedUser = await auth.updateUser(
+        user.uid,
+        UpdateRequest(
+          multiFactor: MultiFactorUpdateSettings(
+            enrolledFactors: [
+              UpdatePhoneMultiFactorInfoRequest(
+                uid: user.multiFactor!.enrolledFactors.single.uid,
+                phoneNumber: phoneNumber,
+                enrollmentTime: enrollmentTime,
+              ),
+            ],
+          ),
+        ),
+      );
+
+      expect(
+        updatedUser.multiFactor?.enrolledFactors.single.enrollmentTime,
+        enrollmentTime,
+      );
     });
 
     test('Fails when uid is already in use', () async {

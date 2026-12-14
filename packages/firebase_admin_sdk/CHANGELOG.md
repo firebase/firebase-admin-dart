@@ -1,3 +1,7 @@
+## 0.6.2-wip
+
+- Fixed `MultiFactorInfo` parsing `enrolledAt` as epoch milliseconds. Identity Toolkit returns an RFC 3339 timestamp, so every enrolled factor was dropped from `UserRecord.multiFactor` and `enrolledFactors` was always empty.
+
 ## 0.6.1
 
 - Widen `google_cloud_firestore` dependency constraint to `>=0.5.4 <0.8.0`.
