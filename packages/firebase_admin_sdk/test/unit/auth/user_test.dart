@@ -330,6 +330,18 @@ void main() {
       );
     });
 
+    test('converts an enrolledAt without a time zone to UTC', () {
+      final factor = MultiFactorInfo.initMultiFactorInfo(
+        auth1.GoogleCloudIdentitytoolkitV1MfaEnrollment(
+          mfaEnrollmentId: 'phone-4',
+          phoneInfo: '+15555555555',
+          enrolledAt: '2024-01-02T03:04:05',
+        ),
+      );
+
+      expect(factor?.enrollmentTime, DateTime(2024, 1, 2, 3, 4, 5).toUtc());
+    });
+
     test('keeps a factor whose enrolledAt cannot be parsed', () {
       final mfaInfo = MultiFactorInfo.initMultiFactorInfo(
         auth1.GoogleCloudIdentitytoolkitV1MfaEnrollment(

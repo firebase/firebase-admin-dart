@@ -1,4 +1,4 @@
-## Unreleased fix
+## 0.6.2-wip
 
 - Fixed `MultiFactorInfo` parsing `enrolledAt` as epoch milliseconds. Identity Toolkit returns an RFC 3339 timestamp, so every enrolled factor was dropped from `UserRecord.multiFactor` and `enrolledFactors` was always empty.
 
