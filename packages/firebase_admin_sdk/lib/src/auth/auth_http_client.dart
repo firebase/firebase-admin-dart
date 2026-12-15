@@ -571,12 +571,16 @@ class AuthHttpClient {
     });
   }
 
+  /// The client the generated Identity Toolkit APIs send through, which
+  /// retries HTTP 503 responses like the Node.js SDK.
+  late final Future<http.Client> _apiClient = _client.then(AuthRetryClient.new);
+
   Future<R> _run<R>(
-    Future<R> Function(googleapis_auth.AuthClient client, String projectId) fn,
+    Future<R> Function(http.Client client, String projectId) fn,
   ) {
     return _authGuard(() async {
       // Use the cached client (created once based on emulator configuration)
-      final client = await _client;
+      final client = await _apiClient;
       final projectId = await app.getProjectId();
       return fn(client, projectId);
     });

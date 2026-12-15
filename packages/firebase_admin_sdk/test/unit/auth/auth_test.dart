@@ -1616,6 +1616,45 @@ void main() {
         );
       });
 
+      test('retries when the backend returns 503', () async {
+        const testUid = 'test-uid-123';
+        final clientMock = MockAuthClient();
+        final statuses = [503, 200];
+        when(() => clientMock.send(any())).thenAnswer((_) async {
+          final status = statuses.removeAt(0);
+          return StreamedResponse(
+            Stream.value(
+              utf8.encode(
+                jsonEncode(
+                  status == 503
+                      ? {
+                          'error': {
+                            'code': 503,
+                            'message': 'Authentication backend unavailable.',
+                          },
+                        }
+                      : {
+                          'users': [
+                            {'localId': testUid, 'createdAt': '1234567890000'},
+                          ],
+                        },
+                ),
+              ),
+            ),
+            status,
+            headers: {'content-type': 'application/json'},
+          );
+        });
+
+        final app = createApp(client: clientMock, name: 'test-get-user-503');
+        final testAuth = Auth.internal(app);
+
+        final user = await testAuth.getUser(testUid);
+
+        expect(user.uid, equals(testUid));
+        verify(() => clientMock.send(any())).called(2);
+      });
+
       test('throws error when backend returns error', () async {
         const testUid = 'test-uid-123';
         final clientMock = MockAuthClient();
