@@ -582,19 +582,44 @@ class AuthHttpClient {
     });
   }
 
-  /// The cached [client], sending a request again when the Auth API answers
-  /// 503 Service Unavailable, as the Node.js and Go Admin SDKs do: up to 4
-  /// more times, after 0.5, 1, 2 and 4 seconds.
+  /// Retry Auth requests on HTTP 503 without buffering other services' uploads.
   late final Future<http.Client> _retryingClient = _client.then(
-    _retryUnavailable,
+    (client) => RetryClient.withDelays(
+      client,
+      const [
+        Duration.zero,
+        Duration(seconds: 1),
+        Duration(seconds: 2),
+        Duration(seconds: 4),
+      ],
+      // Never retry earlier than the server requested.
+      when: (response) =>
+          response.statusCode == 503 &&
+          (_retryAfter(response) ?? Duration.zero) <= _maxRetryDelay,
+      retryDelay: (response, _) => _retryAfter(response),
+    ),
   );
 
-  http.Client _retryUnavailable(http.Client client) => RetryClient(
-    client,
-    retries: 4,
-    when: (response) => response.statusCode == 503,
-    delay: (retryCount) => Duration(milliseconds: 500 * (1 << retryCount)),
-  );
+  static const _maxRetryDelay = Duration(seconds: 60);
+
+  static Duration? _retryAfter(http.BaseResponse response) {
+    final value = response.headers['retry-after']?.trim();
+    if (value == null) return null;
+
+    if (RegExp(r'^\d+$').hasMatch(value)) {
+      // Preserve the over-limit case without overflowing Duration.
+      final limit = _maxRetryDelay.inSeconds + 1;
+      final seconds = int.tryParse(value) ?? limit;
+      return Duration(seconds: seconds > limit ? limit : seconds);
+    }
+
+    try {
+      final delay = parseHttpDate(value).difference(DateTime.now());
+      return delay.isNegative ? Duration.zero : delay;
+    } on FormatException {
+      return null;
+    }
+  }
 
   Future<R> v1<R>(
     Future<R> Function(auth1.IdentityToolkitApi api, String projectId) fn,

@@ -15,6 +15,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:fake_async/fake_async.dart';
 import 'package:firebase_admin_sdk/src/app.dart';
 import 'package:firebase_admin_sdk/src/auth.dart';
 import 'package:googleapis/identitytoolkit/v1.dart';
@@ -1652,49 +1653,116 @@ void main() {
         verify(() => clientMock.send(any())).called(1);
       });
 
-      test(
-        'retries when the backend answers 503 Service Unavailable',
-        () async {
-          const testUid = 'test-uid-123';
-          final clientMock = MockAuthClient();
-          final responses = [
-            (
-              503,
-              {
-                'error': {
-                  'code': 503,
-                  'message': 'The service is currently unavailable.',
-                  'status': 'UNAVAILABLE',
-                },
-              },
-            ),
-            (
-              200,
-              {
-                'users': [
-                  {'localId': testUid, 'createdAt': '1234567890000'},
-                ],
-              },
-            ),
-          ];
-          when(() => clientMock.send(any())).thenAnswer((_) async {
-            final (status, body) = responses.removeAt(0);
+      group('503 Service Unavailable', () {
+        const uid = 'test-uid-123';
+
+        Auth createRetryAuth(
+          FakeAsync time,
+          List<Duration> sends, {
+          String? retryAfter,
+          bool recover = false,
+        }) {
+          final client = MockAuthClient();
+          when(() => client.send(any())).thenAnswer((_) async {
+            sends.add(time.elapsed);
+            final success = recover && sends.length > 1;
+            final body = success
+                ? {
+                    'users': [
+                      {'localId': uid, 'createdAt': '1234567890000'},
+                    ],
+                  }
+                : {
+                    'error': {
+                      'code': 503,
+                      'message': 'The service is currently unavailable.',
+                      'status': 'UNAVAILABLE',
+                    },
+                  };
             return StreamedResponse(
               Stream.value(utf8.encode(jsonEncode(body))),
-              status,
-              headers: {'content-type': 'application/json'},
+              success ? 200 : 503,
+              headers: {
+                'content-type': 'application/json',
+                if (retryAfter != null && !success) 'retry-after': retryAfter,
+              },
             );
           });
+          return Auth.internal(
+            createApp(client: client, name: 'test-get-user-503'),
+          );
+        }
 
-          final app = createApp(client: clientMock, name: 'test-get-user-503');
-          final testAuth = Auth.internal(app);
+        for (final (header, seconds) in [
+          (null, 0),
+          ('60', 60),
+          ('Sun, 06 Nov 1994 08:49:37 GMT', 0),
+        ]) {
+          test('recovers after $seconds seconds with Retry-After $header', () {
+            fakeAsync((time) {
+              final sends = <Duration>[];
+              final auth = createRetryAuth(
+                time,
+                sends,
+                retryAfter: header,
+                recover: true,
+              );
+              String? result;
+              unawaited(
+                auth.getUser(uid).then((user) {
+                  result = user.uid;
+                }),
+              );
 
-          final user = await testAuth.getUser(testUid);
+              final delay = Duration(seconds: seconds);
+              time.elapse(delay);
+              expect(sends, [Duration.zero, delay]);
+              expect(result, uid);
+            });
+          });
+        }
 
-          expect(user.uid, equals(testUid));
-          verify(() => clientMock.send(any())).called(2);
-        },
-      );
+        const allAttempts = [0, 0, 1, 3, 7];
+        for (final (header, expectedSeconds) in const [
+          (null, allAttempts),
+          ('invalid', allAttempts),
+          ('61', [0]),
+          ('999999999999999999999999', [0]),
+          ('Sun, 06 Nov 2095 08:49:37 GMT', [0]),
+        ]) {
+          test(
+            'throws after ${expectedSeconds.length} sends with Retry-After $header',
+            () {
+              fakeAsync((time) {
+                final sends = <Duration>[];
+                final auth = createRetryAuth(time, sends, retryAfter: header);
+                Object? error;
+                unawaited(
+                  auth
+                      .getUser(uid)
+                      .then<void>(
+                        (_) => fail('Expected a 503 error'),
+                        onError: (Object e) {
+                          error = e;
+                        },
+                      ),
+                );
+
+                time.elapse(const Duration(minutes: 2));
+                expect(sends, expectedSeconds.map((s) => Duration(seconds: s)));
+                expect(
+                  error,
+                  isA<FirebaseAuthAdminException>().having(
+                    (e) => e.code,
+                    'code',
+                    'auth/internal-error',
+                  ),
+                );
+              });
+            },
+          );
+        }
+      });
     });
 
     group('getUserByEmail', () {
