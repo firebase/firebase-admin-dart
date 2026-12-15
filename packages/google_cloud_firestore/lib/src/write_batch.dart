@@ -33,6 +33,217 @@ class WriteResult {
   int get hashCode => writeTime.hashCode;
 }
 
+typedef _PendingWriteOp = firestore_v1.Write Function();
+
+sealed class _PreparedWriteData {
+  const _PreparedWriteData(this.ref);
+
+  final DocumentReference<Object?> ref;
+}
+
+final class _PreparedDocumentWrite extends _PreparedWriteData {
+  const _PreparedDocumentWrite({
+    required DocumentReference<Object?> ref,
+    required this.data,
+    required this.transform,
+    this.documentMask,
+    this.precondition,
+  }) : super(ref);
+
+  final DocumentData data;
+  final _DocumentTransform<Object?> transform;
+  final _DocumentMask? documentMask;
+  final Precondition? precondition;
+}
+
+final class _PreparedUpdateWrite extends _PreparedWriteData {
+  const _PreparedUpdateWrite({
+    required DocumentReference<Object?> ref,
+    required this.updateMap,
+    required this.documentMask,
+    required this.transform,
+    required this.precondition,
+  }) : super(ref);
+
+  final UpdateMap updateMap;
+  final _DocumentMask documentMask;
+  final _DocumentTransform<Object?> transform;
+  final Precondition precondition;
+}
+
+final class _PreparedDeleteWrite extends _PreparedWriteData {
+  const _PreparedDeleteWrite({
+    required DocumentReference<Object?> ref,
+    this.precondition,
+  }) : super(ref);
+
+  final Precondition? precondition;
+}
+
+_PreparedWriteData _prepareCreateWrite<T>(
+  DocumentReference<T> ref,
+  T data, {
+  void Function()? onValidated,
+}) {
+  final firestoreData = ref._converter.toFirestore(data);
+  _validateDocumentData('data', firestoreData, allowDeletes: false);
+
+  onValidated?.call();
+
+  final transform = _DocumentTransform.fromObject(ref, firestoreData);
+  transform.validate();
+
+  return _PreparedDocumentWrite(
+    ref: ref,
+    data: firestoreData,
+    transform: transform,
+    precondition: Precondition.exists(false),
+  );
+}
+
+_PreparedWriteData _prepareDeleteWrite(
+  DocumentReference<Object?> documentRef, {
+  Precondition? precondition,
+  void Function()? onValidated,
+}) {
+  onValidated?.call();
+  return _PreparedDeleteWrite(ref: documentRef, precondition: precondition);
+}
+
+_PreparedWriteData _prepareSetWrite<T>(
+  DocumentReference<T> documentReference,
+  T data, {
+  SetOptions? options,
+  void Function()? onValidated,
+}) {
+  final firestoreData = documentReference._converter.toFirestore(data);
+
+  final mergeLeaves =
+      options != null && options.isMerge && options.mergeFields == null;
+  final mergePaths = options?.mergeFields;
+
+  _validateDocumentData(
+    'data',
+    firestoreData,
+    allowDeletes: mergePaths != null || mergeLeaves,
+  );
+
+  onValidated?.call();
+
+  if (mergePaths != null) {
+    final documentMask = _DocumentMask.fromFieldMask(mergePaths);
+    final filteredData = documentMask.applyTo(firestoreData);
+
+    final transform = _DocumentTransform.fromObject(
+      documentReference,
+      filteredData,
+    );
+    transform.validate();
+    documentMask.removeFields(transform.transforms.keys.toList());
+
+    return _PreparedDocumentWrite(
+      ref: documentReference,
+      data: filteredData,
+      documentMask: documentMask,
+      transform: transform,
+    );
+  }
+
+  final transform = _DocumentTransform.fromObject(
+    documentReference,
+    firestoreData,
+  );
+  transform.validate();
+
+  _DocumentMask? documentMask;
+  if (mergeLeaves) {
+    documentMask = _DocumentMask.fromObject(firestoreData)
+      ..removeFields(transform.transforms.keys.toList());
+  }
+
+  return _PreparedDocumentWrite(
+    ref: documentReference,
+    data: firestoreData,
+    documentMask: documentMask,
+    transform: transform,
+  );
+}
+
+_PreparedWriteData _prepareUpdateWrite(
+  DocumentReference<Object?> documentRef,
+  UpdateMap data, {
+  Precondition? precondition,
+}) {
+  _validateUpdateMap('data', data);
+
+  final effectivePrecondition = precondition ?? Precondition.exists(true);
+
+  _validateNoConflictingFields('data', data);
+
+  final transform = _DocumentTransform.fromUpdateMap(documentRef, data);
+  transform.validate();
+
+  final documentMask = _DocumentMask.fromUpdateMap(data);
+
+  return _PreparedUpdateWrite(
+    ref: documentRef,
+    updateMap: data,
+    documentMask: documentMask,
+    transform: transform,
+    precondition: effectivePrecondition,
+  );
+}
+
+firestore_v1.Write _materializeWrite(
+  _PreparedWriteData prepared,
+  Serializer serializer,
+) {
+  switch (prepared) {
+    case _PreparedDocumentWrite():
+      final document = DocumentSnapshot._fromObject(
+        prepared.ref,
+        prepared.data,
+      );
+      final writeProto = document._toWriteProto();
+      return firestore_v1.Write(
+        update: writeProto.update,
+        updateMask: prepared.documentMask?.toProto(),
+        updateTransforms: prepared.transform.transforms.isNotEmpty
+            ? prepared.transform.toProto(serializer)
+            : const [],
+        currentDocument: prepared.precondition?._toProto(),
+      );
+
+    case _PreparedUpdateWrite():
+      final document = DocumentSnapshot.fromUpdateMap(
+        prepared.ref,
+        prepared.updateMap,
+      );
+      final writeProto = document._toWriteProto();
+      return firestore_v1.Write(
+        update: writeProto.update,
+        updateMask: prepared.documentMask.toProto(),
+        updateTransforms: prepared.transform.transforms.isNotEmpty
+            ? prepared.transform.toProto(serializer)
+            : const [],
+        currentDocument: prepared.precondition._toProto(),
+      );
+
+    case _PreparedDeleteWrite():
+      return firestore_v1.Write(
+        delete: prepared.ref._formattedName,
+        currentDocument: prepared.precondition?._toProto(),
+      );
+  }
+}
+
+_PendingWriteOp _toPendingWriteOp(
+  _PreparedWriteData prepared,
+  Serializer serializer,
+) {
+  return () => _materializeWrite(prepared, serializer);
+}
+
 /// A Firestore WriteBatch that can be used to atomically commit multiple write
 /// operations at once.
 class WriteBatch {
@@ -40,7 +251,7 @@ class WriteBatch {
 
   final Firestore firestore;
   var _commited = false;
-  final _operations = <({String docPath, firestore_v1.Write Function() op})>[];
+  final _operations = <({String docPath, _PendingWriteOp op})>[];
 
   /// Create a document with the provided object values. This will fail the batch
   /// if a document exists at its location.
@@ -61,27 +272,15 @@ class WriteBatch {
   /// });
   /// ```
   void create<T>(DocumentReference<T> ref, T data) {
-    final firestoreData = ref._converter.toFirestore(data);
-    _validateDocumentData('data', firestoreData, allowDeletes: false);
-
-    _verifyNotCommited();
-
-    final transform = _DocumentTransform.fromObject(ref, firestoreData);
-    transform.validate();
-
-    firestore_v1.Write op() {
-      final document = DocumentSnapshot._fromObject(ref, firestoreData);
-      final writeProto = document._toWriteProto();
-      return firestore_v1.Write(
-        update: writeProto.update,
-        updateTransforms: transform.transforms.isNotEmpty
-            ? transform.toProto(firestore._serializer)
-            : const [],
-        currentDocument: firestore_v1.Precondition(exists: false),
-      );
-    }
-
-    _operations.add((docPath: ref.path, op: op));
+    final prepared = _prepareCreateWrite(
+      ref,
+      data,
+      onValidated: _verifyNotCommited,
+    );
+    _operations.add((
+      docPath: ref.path,
+      op: _toPendingWriteOp(prepared, firestore._serializer),
+    ));
   }
 
   /// Atomically commits all pending operations to the database and verifies all
@@ -165,16 +364,15 @@ class WriteBatch {
     DocumentReference<Object?> documentRef, {
     Precondition? precondition,
   }) {
-    _verifyNotCommited();
-
-    firestore_v1.Write op() {
-      return firestore_v1.Write(
-        delete: documentRef._formattedName,
-        currentDocument: precondition?._toProto(),
-      );
-    }
-
-    _operations.add((docPath: documentRef.path, op: op));
+    final prepared = _prepareDeleteWrite(
+      documentRef,
+      precondition: precondition,
+      onValidated: _verifyNotCommited,
+    );
+    _operations.add((
+      docPath: documentRef.path,
+      op: _toPendingWriteOp(prepared, firestore._serializer),
+    ));
   }
 
   /// Write to the document referred to by the provided
@@ -186,86 +384,16 @@ class WriteBatch {
     T data, {
     SetOptions? options,
   }) {
-    final firestoreData = documentReference._converter.toFirestore(data);
-
-    final mergeLeaves =
-        options != null && options.isMerge && options.mergeFields == null;
-    final mergePaths = options?.mergeFields;
-
-    _validateDocumentData(
-      'data',
-      firestoreData,
-      allowDeletes: mergePaths != null || mergeLeaves,
+    final prepared = _prepareSetWrite(
+      documentReference,
+      data,
+      options: options,
+      onValidated: _verifyNotCommited,
     );
-
-    _verifyNotCommited();
-
-    _DocumentMask? documentMask;
-
-    if (mergePaths != null) {
-      documentMask = _DocumentMask.fromFieldMask(mergePaths);
-      final filteredData = documentMask.applyTo(firestoreData);
-
-      final transform = _DocumentTransform.fromObject(
-        documentReference,
-        filteredData,
-      );
-      transform.validate();
-
-      firestore_v1.Write op() {
-        final document = DocumentSnapshot._fromObject(
-          documentReference,
-          filteredData,
-        );
-
-        final writeProto = document._toWriteProto();
-
-        final mask = documentMask!;
-        mask.removeFields(transform.transforms.keys.toList());
-
-        return firestore_v1.Write(
-          update: writeProto.update,
-          updateMask: mask.toProto(),
-          updateTransforms: transform.transforms.isNotEmpty
-              ? transform.toProto(firestore._serializer)
-              : const [],
-        );
-      }
-
-      _operations.add((docPath: documentReference.path, op: op));
-    } else {
-      final transform = _DocumentTransform.fromObject(
-        documentReference,
-        firestoreData,
-      );
-      transform.validate();
-
-      firestore_v1.Write op() {
-        final document = DocumentSnapshot._fromObject(
-          documentReference,
-          firestoreData,
-        );
-
-        final writeProto = document._toWriteProto();
-        firestore_v1.DocumentMask? updateMask;
-
-        if (mergeLeaves) {
-          final mask = _DocumentMask.fromObject(firestoreData);
-          mask.removeFields(transform.transforms.keys.toList());
-          updateMask = mask.toProto();
-        }
-
-        return firestore_v1.Write(
-          update: writeProto.update,
-          updateMask: updateMask,
-          updateTransforms: transform.transforms.isNotEmpty
-              ? transform.toProto(firestore._serializer)
-              : const [],
-        );
-      }
-
-      _operations.add((docPath: documentReference.path, op: op));
-    }
+    _operations.add((
+      docPath: documentReference.path,
+      op: _toPendingWriteOp(prepared, firestore._serializer),
+    ));
   }
 
   /// Update fields of the document referred to by the provided
@@ -286,32 +414,15 @@ class WriteBatch {
     required Precondition? precondition,
   }) {
     _verifyNotCommited();
-    _validateUpdateMap('data', data);
-
-    precondition ??= Precondition.exists(true);
-
-    _validateNoConflictingFields('data', data);
-
-    final transform = _DocumentTransform.fromUpdateMap(documentRef, data);
-    transform.validate();
-
-    final documentMask = _DocumentMask.fromUpdateMap(data);
-
-    firestore_v1.Write op() {
-      final document = DocumentSnapshot.fromUpdateMap(documentRef, data);
-      final writeProto = document._toWriteProto();
-
-      return firestore_v1.Write(
-        update: writeProto.update,
-        updateMask: documentMask.toProto(),
-        updateTransforms: transform.transforms.isNotEmpty
-            ? transform.toProto(firestore._serializer)
-            : const [],
-        currentDocument: precondition?._toProto(),
-      );
-    }
-
-    _operations.add((docPath: documentRef.path, op: op));
+    final prepared = _prepareUpdateWrite(
+      documentRef,
+      data,
+      precondition: precondition,
+    );
+    _operations.add((
+      docPath: documentRef.path,
+      op: _toPendingWriteOp(prepared, firestore._serializer),
+    ));
   }
 
   void _verifyNotCommited() {
