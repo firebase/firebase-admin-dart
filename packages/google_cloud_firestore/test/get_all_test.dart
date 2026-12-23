@@ -493,7 +493,7 @@ void main() {
                 as Future<Stream<firestore_v1.BatchGetDocumentsResponse>>
                 Function(firestore_v1.Firestore api, String projectId);
         final api = FakeFirestore(
-          batchGetDocuments: (request) {
+          batchGetDocuments: (request, {retry, timeout, streamWaitTimeout}) {
             requested.add(request.documents);
             if (requested.length == 1) {
               return _partialThenConnectionClosed(
