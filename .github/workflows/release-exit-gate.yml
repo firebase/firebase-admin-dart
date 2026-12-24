@@ -4,7 +4,7 @@
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
 #
-#     https://www.apache.org/licenses/LICENSE-2.0
+#     http://www.apache.org/licenses/LICENSE-2.0
 #
 # Unless required by applicable law or agreed to in writing, software
 # distributed under the License is distributed on an "AS IS" BASIS,
@@ -13,10 +13,10 @@
 # limitations under the License.
 
 # Opt-in manual pub.dev release workflow for firebase/firebase-admin-dart via OSS Exit Gate.
-# Supports publishing google_cloud_firestore before firebase_admin_sdk (waiting for pub.dev
-# availability between packages) or publishing either package standalone.
-# Runs scripts/gen-version.sh and dart pub publish --dry-run, then packs the exact file list
-# selected by pub (respecting all .pubignore and .gitignore rules) BEFORE GCP auth.
+# Supports publishing google_cloud_firestore before firebase_admin_sdk (waiting up to 30 min
+# for pub.dev indexing between packages) or publishing either package standalone.
+# Fails fast on -wip or already-published versions and packs the exact file tree listed by
+# dart pub publish --dry-run (respecting all .pubignore and .gitignore rules) BEFORE GCP auth.
 name: Publish Packages to pub.dev via OSS Exit Gate
 
 permissions: {}
@@ -38,6 +38,12 @@ on:
           - google_cloud_firestore
           - firebase_admin_sdk
 
+env:
+  AR_PROJECT: oss-exit-gate-prod
+  AR_LOCATION: us
+  AR_REPO: firebase-admin-dart--pubdev
+  MANIFEST_BUCKET: gs://oss-exit-gate-prod-projects-bucket/firebase-admin-dart/pubdev/manifests
+
 jobs:
   publish-google-cloud-firestore:
     name: Publish google_cloud_firestore
@@ -46,6 +52,8 @@ jobs:
       github.ref == 'refs/heads/main' &&
       (inputs.target == 'google_cloud_firestore' || inputs.target == 'both')
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Requires a repo admin to create & protect the "Release" environment (required reviewers + main-only) before merging.
     environment: Release
     permissions:
       contents: read
@@ -64,105 +72,13 @@ jobs:
         with:
           sdk: 'stable'
 
-      - name: Validate (dry-run) and pack google_cloud_firestore BEFORE GCP auth
+      - name: Validate (-wip / pub.dev / dry-run) and pack google_cloud_firestore BEFORE GCP auth
         id: pack
         shell: bash
         env:
           PACKAGE_NAME: google_cloud_firestore
-        run: |
-          set -euo pipefail
-          umask 077
-
-          pkg_dir="packages/${PACKAGE_NAME}"
-          if [ ! -f "${pkg_dir}/pubspec.yaml" ]; then
-            echo "ERROR: pubspec.yaml not found at ${pkg_dir}/pubspec.yaml" >&2
-            exit 1
-          fi
-
-          dart pub get
-          ./scripts/gen-version.sh
-
-          pkg_version="$(awk '/^version:[[:space:]]*/ {print $2; exit}' "${pkg_dir}/pubspec.yaml")"
-          if [ -z "${pkg_version}" ]; then
-            echo "ERROR: failed to parse version from ${pkg_dir}/pubspec.yaml" >&2
-            exit 1
-          fi
-
-          stage_dir="${RUNNER_TEMP}/pub-stage-${PACKAGE_NAME}"
-          dry_run_log="${RUNNER_TEMP}/pub-dry-run-${PACKAGE_NAME}.log"
-          rm -rf "${stage_dir}" "${dry_run_log}"
-          mkdir -p "${stage_dir}"
-          archive_path="${stage_dir}/${PACKAGE_NAME}-${pkg_version}.tar.gz"
-
-          (
-            cd "${pkg_dir}"
-            dart pub publish --dry-run
-          ) | tee "${dry_run_log}"
-
-          python3 - "${pkg_dir}" "${dry_run_log}" "${archive_path}" "${PACKAGE_NAME}" "${pkg_version}" <<'PY'
-          import os, re, sys, tarfile
-
-          pkg_dir, log_path, archive_path, pkg_name, pkg_ver = sys.argv[1:6]
-          pkg_abs = os.path.realpath(pkg_dir)
-          lines = open(log_path, encoding="utf-8").read().splitlines()
-
-          header_prefix = f"Publishing {pkg_name} {pkg_ver} to "
-          start_idx = next((i for i, l in enumerate(lines) if l.startswith(header_prefix)), None)
-          if start_idx is None:
-              raise SystemExit(f"ERROR: Could not locate '{header_prefix}' in dart pub publish --dry-run output")
-
-          tree_re = re.compile(r"^((?:│   |\|   |    )*)(├── |└── |\|-- |'-- )(.+)$")
-          size_re = re.compile(r"\s+\((?:<)?\d+(?:\.\d+)?\s*(?:B|KB|MB|GB)\)$")
-
-          stack = []
-          rel_files = []
-          for line in lines[start_idx + 1:]:
-              if not line.strip():
-                  break
-              m = tree_re.match(line)
-              if not m:
-                  break
-              prefix, _, raw_entry = m.groups()
-              if "..." in raw_entry:
-                  raise SystemExit(f"ERROR: Truncated tree entry detected in dry-run output: {line}")
-              depth = len(prefix) // 4
-              is_file = bool(size_re.search(raw_entry))
-              name = size_re.sub("", raw_entry) if is_file else raw_entry
-              stack = stack[:depth] + [name]
-              rel_path = "/".join(stack)
-              if is_file:
-                  rel_files.append(rel_path)
-
-          if "pubspec.yaml" not in rel_files or len(rel_files) < 2:
-              raise SystemExit(f"ERROR: Unexpected file list parsed from dry-run ({len(rel_files)} files)")
-
-          def reset_meta(ti):
-              ti.uid = 0
-              ti.gid = 0
-              ti.uname = ""
-              ti.gname = ""
-              return ti
-
-          with tarfile.open(archive_path, "w:gz") as tf:
-              for rel in sorted(set(rel_files)):
-                  full = os.path.realpath(os.path.join(pkg_abs, rel))
-                  if not (full.startswith(pkg_abs + os.sep) and os.path.isfile(full)):
-                      raise SystemExit(f"ERROR: Invalid or escaping path in archive list: {rel}")
-                  tf.add(full, arcname=rel, recursive=False, filter=reset_meta)
-
-          print(f"Packed {len(set(rel_files))} files into {archive_path} matching dart pub publish --dry-run.")
-          PY
-
-          rm -f "${dry_run_log}"
-
-          tar_entries="$(tar -tzf "${archive_path}")"
-          if printf '%s\n' "${tar_entries}" | grep -Eq '(^|/)(gha-creds-[^/]*\.json|manifest\.json|pubspec\.lock|\.git|\.dart_tool|\.pubignore|\.gitignore)(/|$)|^tool/pipeline_golden(/|$)'; then
-            echo "ERROR: forbidden or sensitive file detected inside archive ${archive_path}" >&2
-            exit 1
-          fi
-
-          echo "pkg_version=${pkg_version}" >> "${GITHUB_OUTPUT}"
-          echo "archive_path=${archive_path}" >> "${GITHUB_OUTPUT}"
+          CHECK_GEN_VERSION: 'false'
+        run: ./.github/scripts/pack-pub-package.sh
 
       - name: Authenticate to OSS Exit Gate via WIF
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
@@ -180,55 +96,7 @@ jobs:
           ARCHIVE_PATH: ${{ steps.pack.outputs.archive_path }}
           RUN_ID: ${{ github.run_id }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
-          AR_PROJECT: oss-exit-gate-prod
-          AR_LOCATION: us
-          AR_REPO: firebase-admin-dart--pubdev
-          MANIFEST_BUCKET: gs://oss-exit-gate-prod-projects-bucket/firebase-admin-dart/pubdev/manifests
-        run: |
-          set -euo pipefail
-          umask 077
-          manifest_path="${RUNNER_TEMP}/manifest-${PACKAGE_NAME}-${RUN_ID}-${RUN_ATTEMPT}.json"
-          trap 'rm -f "${manifest_path}" "${ARCHIVE_PATH}"' EXIT INT TERM
-
-          if gcloud artifacts versions describe "${PKG_VERSION}" \
-              --project="${AR_PROJECT}" \
-              --location="${AR_LOCATION}" \
-              --repository="${AR_REPO}" \
-              --package="${PACKAGE_NAME}" >/dev/null 2>&1; then
-            echo "Deleting colliding staged version ${PACKAGE_NAME}@${PKG_VERSION} from ${AR_REPO}..."
-            gcloud artifacts versions delete "${PKG_VERSION}" \
-              --project="${AR_PROJECT}" \
-              --location="${AR_LOCATION}" \
-              --repository="${AR_REPO}" \
-              --package="${PACKAGE_NAME}" \
-              --quiet
-          fi
-
-          gcloud artifacts generic upload \
-            --project="${AR_PROJECT}" \
-            --location="${AR_LOCATION}" \
-            --repository="${AR_REPO}" \
-            --package="${PACKAGE_NAME}" \
-            --version="${PKG_VERSION}" \
-            --source="${ARCHIVE_PATH}"
-
-          jq -n --arg pkg "${PACKAGE_NAME}" --arg ver "${PKG_VERSION}" '{
-            publish_all: false,
-            publishing_groups: [
-              {
-                packages: [
-                  {
-                    name: $pkg,
-                    version: $ver
-                  }
-                ]
-              }
-            ]
-          }' > "${manifest_path}"
-
-          manifest_dest="${MANIFEST_BUCKET}/manifest-${PACKAGE_NAME}-${RUN_ID}-${RUN_ATTEMPT}.json"
-          gcloud storage cp --if-generation-match=0 "${manifest_path}" "${manifest_dest}"
-          echo "Uploaded OSS Exit Gate pub.dev manifest for ${PACKAGE_NAME}==${PKG_VERSION} to ${manifest_dest}."
+        run: ./.github/scripts/stage-exit-gate.sh
 
   publish-firebase-admin-sdk:
     name: Publish firebase_admin_sdk
@@ -240,6 +108,8 @@ jobs:
       (inputs.target == 'firebase_admin_sdk' ||
         (inputs.target == 'both' && needs.publish-google-cloud-firestore.result == 'success'))
     runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # Requires a repo admin to create & protect the "Release" environment (required reviewers + main-only) before merging.
     environment: Release
     permissions:
       contents: read
@@ -257,17 +127,17 @@ jobs:
             echo "ERROR: Missing google_cloud_firestore version output from upstream job." >&2
             exit 1
           fi
-          echo "Waiting for google_cloud_firestore ${FIRESTORE_VERSION} on pub.dev..."
-          for attempt in $(seq 1 30); do
+          echo "Waiting up to 30 minutes for google_cloud_firestore ${FIRESTORE_VERSION} on pub.dev..."
+          for attempt in $(seq 1 60); do
             if curl -fsSL "https://pub.dev/api/packages/google_cloud_firestore" \
                 | jq -e --arg ver "${FIRESTORE_VERSION}" '.versions[] | select(.version == $ver)' >/dev/null 2>&1; then
-              echo "google_cloud_firestore ${FIRESTORE_VERSION} is live on pub.dev (attempt ${attempt}/30)."
+              echo "google_cloud_firestore ${FIRESTORE_VERSION} is live on pub.dev (attempt ${attempt}/60)."
               exit 0
             fi
-            echo "Not yet indexed on pub.dev (attempt ${attempt}/30); retrying in 30s..."
+            echo "Not yet indexed on pub.dev (attempt ${attempt}/60); retrying in 30s..."
             sleep 30
           done
-          echo "ERROR: Timed out waiting for google_cloud_firestore ${FIRESTORE_VERSION} on pub.dev." >&2
+          echo "ERROR: Timed out after 30 minutes waiting for google_cloud_firestore ${FIRESTORE_VERSION} on pub.dev." >&2
           exit 1
 
       - name: Checkout repository
@@ -280,110 +150,13 @@ jobs:
         with:
           sdk: 'stable'
 
-      - name: Validate (gen-version + dry-run) and pack firebase_admin_sdk BEFORE GCP auth
+      - name: Validate (-wip / pub.dev / version.g.dart / dry-run) and pack firebase_admin_sdk BEFORE GCP auth
         id: pack
         shell: bash
         env:
           PACKAGE_NAME: firebase_admin_sdk
-        run: |
-          set -euo pipefail
-          umask 077
-
-          pkg_dir="packages/${PACKAGE_NAME}"
-          if [ ! -f "${pkg_dir}/pubspec.yaml" ]; then
-            echo "ERROR: pubspec.yaml not found at ${pkg_dir}/pubspec.yaml" >&2
-            exit 1
-          fi
-
-          dart pub get
-          ./scripts/gen-version.sh
-
-          pkg_version="$(awk '/^version:[[:space:]]*/ {print $2; exit}' "${pkg_dir}/pubspec.yaml")"
-          if [ -z "${pkg_version}" ]; then
-            echo "ERROR: failed to parse version from ${pkg_dir}/pubspec.yaml" >&2
-            exit 1
-          fi
-
-          if ! grep -Fq "const String packageVersion = '${pkg_version}';" "${pkg_dir}/lib/src/version.g.dart"; then
-            echo "ERROR: ${pkg_dir}/lib/src/version.g.dart does not match pubspec.yaml version ${pkg_version}" >&2
-            exit 1
-          fi
-
-          stage_dir="${RUNNER_TEMP}/pub-stage-${PACKAGE_NAME}"
-          dry_run_log="${RUNNER_TEMP}/pub-dry-run-${PACKAGE_NAME}.log"
-          rm -rf "${stage_dir}" "${dry_run_log}"
-          mkdir -p "${stage_dir}"
-          archive_path="${stage_dir}/${PACKAGE_NAME}-${pkg_version}.tar.gz"
-
-          (
-            cd "${pkg_dir}"
-            dart pub publish --dry-run
-          ) | tee "${dry_run_log}"
-
-          python3 - "${pkg_dir}" "${dry_run_log}" "${archive_path}" "${PACKAGE_NAME}" "${pkg_version}" <<'PY'
-          import os, re, sys, tarfile
-
-          pkg_dir, log_path, archive_path, pkg_name, pkg_ver = sys.argv[1:6]
-          pkg_abs = os.path.realpath(pkg_dir)
-          lines = open(log_path, encoding="utf-8").read().splitlines()
-
-          header_prefix = f"Publishing {pkg_name} {pkg_ver} to "
-          start_idx = next((i for i, l in enumerate(lines) if l.startswith(header_prefix)), None)
-          if start_idx is None:
-              raise SystemExit(f"ERROR: Could not locate '{header_prefix}' in dart pub publish --dry-run output")
-
-          tree_re = re.compile(r"^((?:│   |\|   |    )*)(├── |└── |\|-- |'-- )(.+)$")
-          size_re = re.compile(r"\s+\((?:<)?\d+(?:\.\d+)?\s*(?:B|KB|MB|GB)\)$")
-
-          stack = []
-          rel_files = []
-          for line in lines[start_idx + 1:]:
-              if not line.strip():
-                  break
-              m = tree_re.match(line)
-              if not m:
-                  break
-              prefix, _, raw_entry = m.groups()
-              if "..." in raw_entry:
-                  raise SystemExit(f"ERROR: Truncated tree entry detected in dry-run output: {line}")
-              depth = len(prefix) // 4
-              is_file = bool(size_re.search(raw_entry))
-              name = size_re.sub("", raw_entry) if is_file else raw_entry
-              stack = stack[:depth] + [name]
-              rel_path = "/".join(stack)
-              if is_file:
-                  rel_files.append(rel_path)
-
-          if "pubspec.yaml" not in rel_files or len(rel_files) < 2:
-              raise SystemExit(f"ERROR: Unexpected file list parsed from dry-run ({len(rel_files)} files)")
-
-          def reset_meta(ti):
-              ti.uid = 0
-              ti.gid = 0
-              ti.uname = ""
-              ti.gname = ""
-              return ti
-
-          with tarfile.open(archive_path, "w:gz") as tf:
-              for rel in sorted(set(rel_files)):
-                  full = os.path.realpath(os.path.join(pkg_abs, rel))
-                  if not (full.startswith(pkg_abs + os.sep) and os.path.isfile(full)):
-                      raise SystemExit(f"ERROR: Invalid or escaping path in archive list: {rel}")
-                  tf.add(full, arcname=rel, recursive=False, filter=reset_meta)
-
-          print(f"Packed {len(set(rel_files))} files into {archive_path} matching dart pub publish --dry-run.")
-          PY
-
-          rm -f "${dry_run_log}"
-
-          tar_entries="$(tar -tzf "${archive_path}")"
-          if printf '%s\n' "${tar_entries}" | grep -Eq '(^|/)(gha-creds-[^/]*\.json|manifest\.json|pubspec\.lock|\.git|\.dart_tool|\.pubignore|\.gitignore)(/|$)'; then
-            echo "ERROR: forbidden or sensitive file detected inside archive ${archive_path}" >&2
-            exit 1
-          fi
-
-          echo "pkg_version=${pkg_version}" >> "${GITHUB_OUTPUT}"
-          echo "archive_path=${archive_path}" >> "${GITHUB_OUTPUT}"
+          CHECK_GEN_VERSION: 'true'
+        run: ./.github/scripts/pack-pub-package.sh
 
       - name: Authenticate to OSS Exit Gate via WIF
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
@@ -401,52 +174,4 @@ jobs:
           ARCHIVE_PATH: ${{ steps.pack.outputs.archive_path }}
           RUN_ID: ${{ github.run_id }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
-          AR_PROJECT: oss-exit-gate-prod
-          AR_LOCATION: us
-          AR_REPO: firebase-admin-dart--pubdev
-          MANIFEST_BUCKET: gs://oss-exit-gate-prod-projects-bucket/firebase-admin-dart/pubdev/manifests
-        run: |
-          set -euo pipefail
-          umask 077
-          manifest_path="${RUNNER_TEMP}/manifest-${PACKAGE_NAME}-${RUN_ID}-${RUN_ATTEMPT}.json"
-          trap 'rm -f "${manifest_path}" "${ARCHIVE_PATH}"' EXIT INT TERM
-
-          if gcloud artifacts versions describe "${PKG_VERSION}" \
-              --project="${AR_PROJECT}" \
-              --location="${AR_LOCATION}" \
-              --repository="${AR_REPO}" \
-              --package="${PACKAGE_NAME}" >/dev/null 2>&1; then
-            echo "Deleting colliding staged version ${PACKAGE_NAME}@${PKG_VERSION} from ${AR_REPO}..."
-            gcloud artifacts versions delete "${PKG_VERSION}" \
-              --project="${AR_PROJECT}" \
-              --location="${AR_LOCATION}" \
-              --repository="${AR_REPO}" \
-              --package="${PACKAGE_NAME}" \
-              --quiet
-          fi
-
-          gcloud artifacts generic upload \
-            --project="${AR_PROJECT}" \
-            --location="${AR_LOCATION}" \
-            --repository="${AR_REPO}" \
-            --package="${PACKAGE_NAME}" \
-            --version="${PKG_VERSION}" \
-            --source="${ARCHIVE_PATH}"
-
-          jq -n --arg pkg "${PACKAGE_NAME}" --arg ver "${PKG_VERSION}" '{
-            publish_all: false,
-            publishing_groups: [
-              {
-                packages: [
-                  {
-                    name: $pkg,
-                    version: $ver
-                  }
-                ]
-              }
-            ]
-          }' > "${manifest_path}"
-
-          manifest_dest="${MANIFEST_BUCKET}/manifest-${PACKAGE_NAME}-${RUN_ID}-${RUN_ATTEMPT}.json"
-          gcloud storage cp --if-generation-match=0 "${manifest_path}" "${manifest_dest}"
-          echo "Uploaded OSS Exit Gate pub.dev manifest for ${PACKAGE_NAME}==${PKG_VERSION} to ${manifest_dest}."
+        run: ./.github/scripts/stage-exit-gate.sh
