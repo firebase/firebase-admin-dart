@@ -125,6 +125,104 @@ void main() {
       },
     );
 
+    group('project ID precedence', () {
+      final saCredential = Credential.fromServiceAccountParams(
+        email: 'test@test-project.iam.gserviceaccount.com',
+        privateKey: mockPrivateKey,
+        projectId: 'sa-project',
+      );
+
+      test(
+        'Settings.projectId outranks Settings.environmentOverride',
+        () async {
+          const settings = Settings(
+            projectId: 'settings-project',
+            environmentOverride: {'GOOGLE_CLOUD_PROJECT': 'env-project'},
+          );
+          final client = FirestoreHttpClient(
+            credential: Credential.fromApplicationDefaultCredentials(),
+            settings: settings,
+            computeProjectId: () =>
+                fail('async discovery must not run with a known project'),
+          );
+          final firestore = Firestore.internal(
+            settings: settings,
+            client: client,
+          );
+
+          // A request resolves and caches the ID through the client first; the
+          // instance must report the same project afterwards.
+          expect(await client.resolveProjectId(), 'settings-project');
+          expect(client.cachedProjectId, 'settings-project');
+          expect(firestore.projectId, 'settings-project');
+          expect(firestore.toJSON(), {'projectId': 'settings-project'});
+        },
+      );
+
+      test('Settings.projectId outranks the zone environment', () {
+        runZoned(
+          () {
+            final client = FirestoreHttpClient(
+              credential: saCredential,
+              settings: const Settings(projectId: 'settings-project'),
+            );
+            expect(client.getProjectId(), 'settings-project');
+            expect(client.cachedProjectId, 'settings-project');
+          },
+          zoneValues: {
+            envSymbol: <String, String>{'GOOGLE_CLOUD_PROJECT': 'env-project'},
+          },
+        );
+      });
+
+      test('the credential project outranks the environment', () {
+        runZoned(
+          () {
+            final firestore = Firestore(
+              settings: Settings(
+                credential: saCredential,
+                environmentOverride: const {'GCLOUD_PROJECT': 'override'},
+              ),
+            );
+            expect(firestore.projectId, 'sa-project');
+          },
+          zoneValues: {
+            envSymbol: <String, String>{'GOOGLE_CLOUD_PROJECT': 'env-project'},
+          },
+        );
+      });
+
+      test('the zone environment outranks Settings.environmentOverride', () {
+        runZoned(
+          () {
+            final client = FirestoreHttpClient(
+              credential: Credential.fromApplicationDefaultCredentials(),
+              settings: const Settings(
+                environmentOverride: {'GOOGLE_CLOUD_PROJECT': 'override'},
+              ),
+            );
+            expect(client.getProjectId(), 'zone-project');
+          },
+          zoneValues: {
+            envSymbol: <String, String>{'GOOGLE_CLOUD_PROJECT': 'zone-project'},
+          },
+        );
+      });
+
+      test('an empty environment variable is skipped', () {
+        final client = FirestoreHttpClient(
+          credential: Credential.fromApplicationDefaultCredentials(),
+          settings: const Settings(
+            environmentOverride: {
+              'GOOGLE_CLOUD_PROJECT': '',
+              'GCLOUD_PROJECT': 'gcloud-project',
+            },
+          ),
+        );
+        expect(client.getProjectId(), 'gcloud-project');
+      });
+    });
+
     test('databaseId getter returns default when not set', () {
       final firestore = Firestore(settings: const Settings());
 
