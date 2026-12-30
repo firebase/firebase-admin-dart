@@ -123,7 +123,7 @@ jobs:
 
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
-          java-version: '21'
+          java-version: '25'
           distribution: 'temurin'
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1

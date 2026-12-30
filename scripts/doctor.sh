@@ -31,7 +31,7 @@ dart_zip="https://dart.dev/get-dart"
 if [ "$platform" != macos ] && [ "$platform" != other ] && [ -n "$dart_arch" ]; then
   dart_zip="with unzip installed: curl -fsSLo /tmp/dart.zip https://storage.googleapis.com/dart-archive/channels/stable/release/latest/sdk/dartsdk-linux-$dart_arch-release.zip && mkdir -p ~/.local/share && unzip -qo /tmp/dart.zip -d ~/.local/share; then put ~/.local/share/dart-sdk/bin on PATH"
 fi
-java_apt='apt-get update && apt-get install -y --no-install-recommends openjdk-21-jdk-headless (Debian 13+, Ubuntu 22.04+); older releases: https://adoptium.net/installation/linux/'
+java_apt='apt-get update && apt-get install -y --no-install-recommends openjdk-25-jdk-headless (where your release packages it); otherwise: https://adoptium.net/installation/linux/'
 addlicense_os=$(uname -s | sed 's/Darwin/macOS/')
 addlicense_arch=${arch/aarch64/arm64}
 
@@ -115,19 +115,19 @@ else
   esac
 fi
 
-# Java: the Firestore emulator needs 21+. macOS has a /usr/bin/java stub that
-# fails when no JDK is installed.
+# Java: firebase-tools refuses to start the emulators on anything before 25.
+# macOS has a /usr/bin/java stub that fails when no JDK is installed.
 if command -v java >/dev/null && java -version >/dev/null 2>&1; then
   version=$(java -version 2>&1 | sed -nE 's/.*version "([^"]+)".*/\1/p' | head -n 1)
-  if at_least "$version" 21; then
+  if at_least "$version" 25; then
     ok "Java $version"
   else
-    fail "Java $version: the Firestore emulator needs 21 or later" \
-      "$(how 'brew install --cask temurin@21' "$java_apt" 'https://adoptium.net/temurin/releases/?version=21')"
+    fail "Java $version: the Firebase emulators need 25 or later" \
+      "$(how 'brew install --cask temurin@25' "$java_apt" 'https://adoptium.net/temurin/releases/?version=25')"
   fi
 else
-  fail "Java: not found (the Firestore emulator needs 21+)" \
-    "$(how 'brew install --cask temurin@21' "$java_apt" 'https://adoptium.net/temurin/releases/?version=21')"
+  fail "Java: not found (the Firebase emulators need 25+)" \
+    "$(how 'brew install --cask temurin@25' "$java_apt" 'https://adoptium.net/temurin/releases/?version=25')"
 fi
 
 # Node.js: the Firebase CLI needs 20+; regenerating the Pipeline golden
