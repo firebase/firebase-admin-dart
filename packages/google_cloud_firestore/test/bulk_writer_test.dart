@@ -1213,6 +1213,66 @@ void main() {
         expect(sample2.data()?['index'], 50);
         expect(sample3.data()?['index'], 99);
       });
+
+      // Regression test for https://github.com/firebase/firebase-admin-dart/issues/376.
+      test(
+        'writes more than initialOpsPerSecond operations and closes',
+        () async {
+          final writer = firestore.bulkWriter(
+            const BulkWriterOptions(
+              throttling: EnabledThrottling(initialOpsPerSecond: 100),
+            ),
+          );
+          final collection = firestore.collection('rate-limited');
+          final futures = [
+            for (var i = 0; i < 300; i++)
+              writer.set(collection.doc('doc-$i'), {'index': i}),
+          ];
+
+          await writer.close().timeout(const Duration(seconds: 15));
+
+          expect(await Future.wait(futures), hasLength(300));
+          expect((await collection.get()).docs, hasLength(300));
+        },
+      );
+
+      test(
+        'retries writes when the rate is below the retry batch size',
+        () async {
+          final writer = firestore.bulkWriter(
+            const BulkWriterOptions(
+              throttling: EnabledThrottling(
+                initialOpsPerSecond: 5,
+                maxOpsPerSecond: 5,
+              ),
+            ),
+          );
+          final collection = firestore.collection('low-rate-retries');
+          final refs = [for (var i = 0; i < 10; i++) collection.doc('doc-$i')];
+          for (final ref in refs) {
+            await ref.set({'existing': true});
+          }
+
+          // create() fails with ALREADY_EXISTS; retry each write once so the
+          // retried writes are batched together.
+          writer.onWriteError((error) => error.failedAttempts < 2);
+          final failures = [
+            for (final ref in refs)
+              writer
+                  .create(ref, {'existing': false})
+                  .then<Object?>((_) => null, onError: (Object e) => e),
+          ];
+
+          await writer.close().timeout(const Duration(seconds: 15));
+
+          final errors = await Future.wait(failures);
+          expect(errors, everyElement(isA<BulkWriterError>()));
+          expect(
+            errors.cast<BulkWriterError>().map((e) => e.failedAttempts),
+            everyElement(2),
+          );
+        },
+      );
     });
 
     group('Flush behavior', () {

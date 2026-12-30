@@ -1,3 +1,7 @@
+## Unreleased
+
+- Fixed `BulkWriter` stalling after the first `initialOpsPerSecond` writes (500 by default), leaving the remaining writes and `close()` pending forever. The rate limiter now refills its tokens and ramps up by 1.5x every 5 minutes from when the `BulkWriter` was created, matching the Node Admin SDK, and a batch that cannot be sent yet is always retried instead of being dropped. Retried writes are also no longer batched above `initialOpsPerSecond`, which could stall a `BulkWriter` throttled below 10 operations per second.
+
 ## 0.7.0
 
 - **Breaking:** Require Dart `^3.13.3` and update `google_cloud_firestore_v1` to `^0.6.0`, `google_cloud_protobuf` to `^0.6.0`, `google_cloud_rpc` to `^0.7.0`, and `google_cloud_type` to `^0.6.0` (migrating internal protobuf types to their `Wkt*` names).
