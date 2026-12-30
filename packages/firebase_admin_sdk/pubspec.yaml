@@ -40,3 +40,4 @@ false_secrets:
  - /test/unit/auth/jwt_test.dart
  - /test/fixtures/mock_service_account.dart
  - /test/unit/app/credential_test.dart
+ - /test/fixtures/http2_test_server.dart

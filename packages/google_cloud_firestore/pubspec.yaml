@@ -35,4 +35,5 @@ dev_dependencies:
 
 false_secrets:
   - /test/fixtures/helpers.dart
+  - /test/fixtures/http2_test_server.dart
 

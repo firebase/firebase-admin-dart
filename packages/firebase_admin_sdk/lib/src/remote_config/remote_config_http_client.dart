@@ -196,11 +196,10 @@ class RemoteConfigHttpClient {
   ///
   /// The `Accept-Encoding: gzip` request header cannot be dropped, because the
   /// backend only returns `ETag` when it is sent. Whether the body then arrives
-  /// compressed depends on the client: [FirebaseApp.client] pools HTTP/2
-  /// connections and passes the gzip bytes through, while a client backed by
-  /// `dart:io`'s `HttpClient` inflates the body and still reports
-  /// `content-encoding: gzip`. So the body's own magic number decides, not the
-  /// header.
+  /// compressed depends on the client: [FirebaseApp.client] and a client backed
+  /// by `dart:io`'s `HttpClient` inflate the body, the latter while still
+  /// reporting `content-encoding: gzip`, and a custom client may pass the gzip
+  /// bytes through. So the body's own magic number decides, not the header.
   String _decodeBody(Response response) {
     final bytes = response.bodyBytes;
     final isGzip = bytes.length >= 2 && bytes[0] == 0x1f && bytes[1] == 0x8b;
