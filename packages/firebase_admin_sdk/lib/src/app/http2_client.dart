@@ -15,6 +15,7 @@
 // `Http2Client` is `@experimental` upstream; the `^3.2.0` pin bounds the risk.
 // ignore_for_file: experimental_member_use
 import 'dart:async';
+import 'dart:io' show gzip;
 
 import 'package:http/http.dart';
 import 'package:http2/client.dart';
@@ -31,6 +32,11 @@ import 'package:meta/meta.dart';
 /// (WIF/OIDC) `credential_source` commonly points at a link-local
 /// metadata address. [Http2Client] rejects a non-`https` URL outright, so
 /// those requests need a transport of their own.
+///
+/// Requests on the HTTP/2 transport ask for a gzip response unless the caller
+/// set `Accept-Encoding` itself, and a gzip response body is inflated before
+/// it is returned. `dart:io`'s `HttpClient` does both on its own; [Http2Client]
+/// does neither, and API responses are JSON that compresses many times over.
 @internal
 class Http2WithHttp1FallbackClient extends BaseClient {
   Http2WithHttp1FallbackClient({Http2Client? http2, Client? http1})
@@ -43,13 +49,15 @@ class Http2WithHttp1FallbackClient extends BaseClient {
   bool _isClosed = false;
 
   @override
-  Future<StreamedResponse> send(BaseRequest request) {
+  Future<StreamedResponse> send(BaseRequest request) async {
     if (_isClosed) {
       throw ClientException('Client is closed', request.url);
     }
-    return request.url.scheme == 'https'
-        ? _http2.send(request)
-        : (_http1 ??= Client()).send(request);
+    if (request.url.scheme != 'https') {
+      return (_http1 ??= Client()).send(request);
+    }
+    request.headers.putIfAbsent('accept-encoding', () => 'gzip');
+    return _inflateGzip(await _http2.send(request));
   }
 
   @override
@@ -58,4 +66,35 @@ class Http2WithHttp1FallbackClient extends BaseClient {
     _http2.close();
     _http1?.close();
   }
+}
+
+/// Inflates [response]'s body when the server compressed it with gzip.
+///
+/// `content-encoding` and `content-length` both describe the compressed
+/// bytes, so neither is passed on with the inflated body.
+StreamedResponse _inflateGzip(StreamedResponse response) {
+  final encoding = response.headers['content-encoding']?.trim().toLowerCase();
+  if (encoding != 'gzip') return response;
+
+  final url = response.request?.url;
+  return StreamedResponse(
+    response.stream
+        .transform(gzip.decoder)
+        .handleError(
+          (Object error, StackTrace stackTrace) => Error.throwWithStackTrace(
+            ClientException('Invalid gzip response body: $error', url),
+            stackTrace,
+          ),
+          test: (error) => error is FormatException,
+        ),
+    response.statusCode,
+    request: response.request,
+    headers: {
+      for (final MapEntry(:key, :value) in response.headers.entries)
+        if (key != 'content-encoding' && key != 'content-length') key: value,
+    },
+    isRedirect: response.isRedirect,
+    persistentConnection: response.persistentConnection,
+    reasonPhrase: response.reasonPhrase,
+  );
 }

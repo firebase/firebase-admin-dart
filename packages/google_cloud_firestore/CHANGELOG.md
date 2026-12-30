@@ -1,3 +1,7 @@
+## Unreleased
+
+- Fixed large reads downloading uncompressed responses since 0.5.5, which made bulk and parallel reads several times slower than on 0.5.4. Requests over HTTP/2 now send `Accept-Encoding: gzip` and the response body is inflated transparently, as `dart:io`'s HTTP/1.1 client did. A 1,000-document query response measured 42.5 MB uncompressed and 1.35 MB with gzip.
+
 ## 0.7.0
 
 - **Breaking:** Require Dart `^3.13.3` and update `google_cloud_firestore_v1` to `^0.6.0`, `google_cloud_protobuf` to `^0.6.0`, `google_cloud_rpc` to `^0.7.0`, and `google_cloud_type` to `^0.6.0` (migrating internal protobuf types to their `Wkt*` names).

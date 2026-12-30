@@ -12,11 +12,15 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:firebase_admin_sdk/src/app/http2_client.dart';
 import 'package:http/http.dart';
+import 'package:http2/client.dart';
 import 'package:test/test.dart';
+
+import '../../fixtures/http2_test_server.dart';
 
 /// Records the requests it is given and answers them without any network I/O,
 /// standing in for whichever half of the transport a request was routed to.
@@ -105,6 +109,144 @@ void main() {
       );
       // Ensure no new request reached http1 after close.
       expect(http1.requests, hasLength(1));
+    });
+
+    group('response compression', () {
+      const json = '{"documents":["a","b"]}';
+
+      Future<Http2TestServer> startServer(
+        Http2TestResponse Function(Map<String, String> requestHeaders) respond,
+      ) async {
+        final server = await Http2TestServer.start(respond);
+        addTearDown(server.close);
+        return server;
+      }
+
+      Http2WithHttp1FallbackClient createClient() {
+        final client = Http2WithHttp1FallbackClient(
+          // The test server's certificate is self-signed.
+          // ignore: experimental_member_use
+          http2: Http2Client(onBadCertificate: (_) => true),
+        );
+        addTearDown(client.close);
+        return client;
+      }
+
+      test('asks for gzip on requests over the HTTP/2 transport', () async {
+        final server = await startServer(
+          (_) => Http2TestResponse(utf8.encode(json)),
+        );
+
+        await createClient().get(server.url());
+
+        expect(server.requests.single['accept-encoding'], 'gzip');
+      });
+
+      test('keeps an Accept-Encoding header the caller set', () async {
+        final server = await startServer(
+          (_) => Http2TestResponse(utf8.encode(json)),
+        );
+
+        await createClient().get(
+          server.url(),
+          headers: {'Accept-Encoding': 'identity'},
+        );
+
+        expect(server.requests.single['accept-encoding'], 'identity');
+      });
+
+      test('inflates a gzip response body', () async {
+        final compressed = gzip.encode(utf8.encode(json));
+        final server = await startServer(
+          (_) => Http2TestResponse(
+            compressed,
+            headers: {
+              'content-type': 'application/json',
+              'content-encoding': 'gzip',
+              'content-length': '${compressed.length}',
+            },
+          ),
+        );
+
+        final response = await createClient().send(
+          Request('GET', server.url()),
+        );
+        final body = await response.stream.toBytes();
+
+        expect(utf8.decode(body, allowMalformed: true), json);
+        // Both describe the compressed bytes, which the caller never sees.
+        expect(response.headers, isNot(contains('content-encoding')));
+        expect(response.headers, isNot(contains('content-length')));
+        expect(response.contentLength, isNull);
+        expect(response.headers['content-type'], 'application/json');
+      });
+
+      test('inflates a gzip response the caller asked for itself', () async {
+        // Remote Config sets the header on every request.
+        final server = await startServer(
+          (_) => Http2TestResponse(
+            gzip.encode(utf8.encode(json)),
+            headers: {'content-encoding': 'gzip'},
+          ),
+        );
+
+        final response = await createClient().get(
+          server.url(),
+          headers: {'Accept-Encoding': 'gzip'},
+        );
+
+        expect(server.requests.single['accept-encoding'], 'gzip');
+        expect(response.body, json);
+      });
+
+      test('returns an empty body marked as gzip as empty', () async {
+        final server = await startServer(
+          (_) => Http2TestResponse(
+            const [],
+            headers: {'content-encoding': 'gzip'},
+            status: 304,
+          ),
+        );
+
+        final response = await createClient().get(server.url());
+
+        expect(response.statusCode, 304);
+        expect(response.bodyBytes, isEmpty);
+      });
+
+      test('reports a body that is not valid gzip as a ClientException', () {
+        final serverFuture = startServer(
+          (_) => Http2TestResponse(
+            utf8.encode(json),
+            headers: {'content-encoding': 'gzip'},
+          ),
+        );
+
+        expect(
+          serverFuture.then((server) => createClient().get(server.url())),
+          throwsA(
+            isA<ClientException>().having(
+              (e) => e.message,
+              'message',
+              contains('Invalid gzip response body'),
+            ),
+          ),
+        );
+      });
+
+      test('leaves a response that is not compressed as it is', () async {
+        final server = await startServer(
+          (_) => Http2TestResponse(
+            utf8.encode(json),
+            headers: {'content-length': '${utf8.encode(json).length}'},
+          ),
+        );
+
+        final response = await createClient().get(server.url());
+
+        expect(response.body, json);
+        expect(response.headers['content-length'], '${json.length}');
+      });
     });
   });
 }
