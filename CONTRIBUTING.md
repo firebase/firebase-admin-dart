@@ -58,7 +58,7 @@ All submissions, including submissions by project members, require review. We us
 ### Prerequisites
 
 - **Dart SDK** >= 3.13.3
-- **Java 21+** (required for the Firestore emulator)
+- **Java 25+** (required by the Firebase emulators)
 - **Node.js** (required for the Firebase Emulator and Cloud Tasks emulator)
 - **Melos** — Dart monorepo tool (`dart pub global activate melos`)
 - **Firebase CLI** (`npm install -g firebase-tools`)
@@ -156,7 +156,7 @@ for how capture works and how to record intended differences.
 
 #### `firebase_admin_sdk` emulator tests
 
-Requires the [Firebase CLI](https://firebase.google.com/docs/cli) and Java 21+.
+Requires the [Firebase CLI](https://firebase.google.com/docs/cli) and Java 25+.
 The Firebase Cloud Tasks emulator also requires the functions fixture to be built first:
 
 ```bash
@@ -179,7 +179,7 @@ firebase emulators:exec --config test/firebase.json --project dart-firebase-admi
 
 #### `google_cloud_firestore` emulator tests
 
-Requires the [Firebase CLI](https://firebase.google.com/docs/cli) and Java 21+.
+Requires the [Firebase CLI](https://firebase.google.com/docs/cli) and Java 25+.
 The `firebase.json` in the package root configures the Firestore emulator on port 8080.
 
 ```bash
